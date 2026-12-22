@@ -12,9 +12,16 @@ export function assistantRowKey(messageId:string):NodeKey{
  return (outputKind.length+':'+outputKind+messageId) as NodeKey
 }
 const encoder=new TextEncoder()
+const attachmentItem=z.strictObject({
+ attachmentId:z.string().min(1),
+ name:z.string().min(1),
+ mimeType:z.string().min(1),
+ bytes:z.number().int().nonnegative(),
+})
 const item=z.strictObject({
  projectionId:z.string().min(1),messageId:z.string().min(1),inputId:z.string().min(1).nullable(),ownerCommandId:z.string().min(1).optional(),
  sourceLabel:z.string().min(1).max(512).optional(),kind:z.enum(['input','reply']),content:z.string().max(48*1024),
+ attachments:z.array(attachmentItem).max(8).optional(),
 }).refine(value=>value.sourceLabel===undefined||value.kind==='reply'&&value.inputId!==null&&value.content.startsWith('「'+value.sourceLabel+'」'))
  .refine(value=>value.inputId!==null?value.ownerCommandId===undefined:value.ownerCommandId!==undefined&&value.kind==='reply').refine(value=>encoder.encode(value.content).byteLength<=48*1024)
 type Item=z.infer<typeof item>
@@ -50,8 +57,14 @@ const definition:ConversationNodeDefinitionInput<State>={
   // Replaying a row cannot create, complete or authorize a persisted task.
   const common={key:context.key,id:context.id,target:'chat' as const,anchorSeq:state.seq,
    location:{kind:'session' as const},visibility:'visible' as const}
-  if(state.kind==='input')return {...common,kind:'user',data:{kind:'user',seq:state.seq,time:state.time,
-   content:[{type:'text',text:state.content}],source:{kind:recordType,inputId:state.inputId}}} satisfies ChatNode<'user'>
+  if(state.kind==='input'){
+   const fileBlocks=(state.attachments??[]).map(a=>({
+    type:'file' as const,
+    attachment:{attachmentId:a.attachmentId as never,name:a.name,bytes:a.bytes},
+   }))
+   return {...common,kind:'user',data:{kind:'user',seq:state.seq,time:state.time,
+    content:[...fileBlocks,{type:'text',text:state.content}],source:{kind:recordType,inputId:state.inputId}}} satisfies ChatNode<'user'>
+  }
   // Native AssistantChatData requires numeric coordinates. Session location
   // owns placement; these structural zeroes publish no Turn/Step facts.
   return {...common,kind:'assistant-step',data:{status:'settled',turn:0,step:0,...state.sourceLabel?{label:state.sourceLabel}:{},

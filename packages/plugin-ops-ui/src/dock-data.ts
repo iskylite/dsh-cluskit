@@ -304,9 +304,13 @@ export class DockDataService{
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
    const discovery=catalog&&(r.task_kind==='discovery'||r.task_kind==='general')&&r.status==='waiting_user'?discoveryHint(tx,q):undefined
    const discoveryDraft=(()=>{
-    // Never emit a legacy "pending draft" card once a task is queued/running or already has a scan lease.
+    // Never emit a legacy "pending draft" card once a task is queued/running, already has a scan lease,
+    // already has a pending Worker question, or has attached table/artifact files.
     if(discovery||(r.task_kind!=='discovery'&&r.task_kind!=='general')||r.status!=='waiting_user'||r.status_reason!=='input_required')return undefined
     if(tx.prepare('SELECT 1 FROM discovery_scan_leases WHERE plan_id=? LIMIT 1').get('once:'+q.taskId))return undefined
+    if(tx.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending' LIMIT 1").get(q.taskId))return undefined
+    if(tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()&&
+       tx.prepare("SELECT 1 FROM assistant_attachments WHERE task_id=? AND status!='deleted' LIMIT 1").get(q.taskId))return undefined
     const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
     if(!rev)return undefined
     try{

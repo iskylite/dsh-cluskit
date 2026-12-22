@@ -12,7 +12,14 @@ import {installAssistantRouter} from './assistant-router.ts'
 import {installAssistantChatWorkers} from './assistant-chat-workers.ts'
 import {displaySessionIn,assistantObjectScopeSql,type AssistantProjection,type RouterControlCommand} from '@cluskit/plugin-ops-store'
 
-const timelineItem=z.object({sourceLabel:z.string().min(1).max(512).optional(),projectionId:z.string(),messageId:z.string(),inputId:z.string().nullable(),ownerCommandId:z.string().optional(),kind:z.enum(['input','reply']),content:z.string()})
+const timelineAttachment=z.object({
+ attachmentId:z.string().min(1),
+ name:z.string().min(1),
+ mimeType:z.string().min(1),
+ bytes:z.number().int().nonnegative(),
+})
+type TimelineAttachment=z.infer<typeof timelineAttachment>
+const timelineItem=z.object({sourceLabel:z.string().min(1).max(512).optional(),projectionId:z.string(),messageId:z.string(),inputId:z.string().nullable(),ownerCommandId:z.string().optional(),kind:z.enum(['input','reply']),content:z.string(),attachments:z.array(timelineAttachment).max(8).optional()})
 type TimelineItem=z.infer<typeof timelineItem>
 declare module '@deepseek-ai/dsh-session/types' {interface PluginRecordMap {'plugin:cluskit/assistant-output':TimelineItem}}
 declare module '@deepseek-ai/dsh-session-projection/types' {interface SessionProjectionMap {cluskitAssistantTimeline:TimelineItem[]}}
@@ -29,12 +36,13 @@ export const assistantTimelineProjection={
 // Only the typed payload has a closed shape. Native envelope fields (including
 // time, sequence and other host metadata) are not part of business identity.
 const durableItem=timelineItem.strict()
-function sameOutput(row:AssistantProjection,data:unknown,sourceLabel:string|undefined){
+function sameOutput(row:AssistantProjection,data:unknown,sourceLabel:string|undefined,expectedAttachments?:readonly TimelineAttachment[]){
  const parsed=durableItem.safeParse(data)
  if(!parsed.success)return false
  const p=parsed.data
  return p.projectionId===row.projectionId&&p.messageId===row.messageId&&p.inputId===row.inputId&&
-  (p.sourceLabel===undefined||p.sourceLabel===sourceLabel)&&p.ownerCommandId===row.ownerCommandId&&p.kind===row.kind&&p.content===row.content
+  (p.sourceLabel===undefined||p.sourceLabel===sourceLabel)&&p.ownerCommandId===row.ownerCommandId&&p.kind===row.kind&&p.content===row.content&&
+  JSON.stringify(p.attachments??[])===JSON.stringify(expectedAttachments??[])
 }
 
 
@@ -220,14 +228,37 @@ export function installAssistantAdmission(ctx:Context){
   const writer=session,byId=new Map(items.map(p=>[p.messageId,p])),byProjection=new Map(items.map(p=>[p.projectionId,p]))
   // Only a committed snapshot query can promote its frozen title to a
   // heading. A quoted string in a conversational reply stays Markdown.
-  const labels=db.readTx(tx=>{
+  const {labels,attachmentsByMsg}=db.readTx(tx=>{
    const query=tx.prepare("SELECT 1 FROM assistant_intents WHERE derived_input_id=? AND kind='query' AND state='committed'")
+   const hasAttachmentsTable=Boolean(tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get())
+   const triggerStmt=tx.prepare('SELECT t.payload_json FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id WHERE i.input_id=?')
    const result=new Map<string,string>()
+   const attResult=new Map<string,TimelineAttachment[]>()
    for(const item of items){
     const label=item.kind==='reply'&&item.inputId&&/^「([^「」\r\n]{1,512})」(?=\S)/u.exec(item.content)?.[1]
     if(label&&query.get(item.inputId))result.set(item.messageId,label)
+    if(hasAttachmentsTable&&item.kind==='input'&&item.inputId){
+     const row=triggerStmt.get(item.inputId) as {payload_json?:unknown}|undefined
+     if(typeof row?.payload_json==='string'){
+      try{
+       const payload=JSON.parse(row.payload_json) as {artifactIds?:unknown}
+       const ids=Array.isArray(payload.artifactIds)?payload.artifactIds.filter((x):x is string=>typeof x==='string'&&x.length>0):[]
+       if(ids.length>0){
+        const found=tx.prepare(`SELECT artifact_id,native_attachment_id,filename,mime_type,size_bytes FROM assistant_attachments WHERE artifact_id IN (${ids.map(()=>'?').join(',')}) AND status!='deleted'`).all(...ids) as Array<Record<string,unknown>>
+        const byArtifact=new Map(found.map(r=>[String(r.artifact_id),{
+         attachmentId:String(r.native_attachment_id),
+         name:String(r.filename),
+         mimeType:String(r.mime_type||'application/octet-stream'),
+         bytes:Number(r.size_bytes),
+        }]))
+        const ordered=ids.map(aid=>byArtifact.get(aid)).filter((x):x is TimelineAttachment=>Boolean(x))
+        if(ordered.length>0)attResult.set(item.messageId,ordered)
+       }
+      }catch{/* ignore malformed payload_json */}
+     }
+    }
    }
-   return result
+   return {labels:result,attachmentsByMsg:attResult}
   })
   const seen=new Set<AssistantProjection>(),conflicts=new Set<AssistantProjection>()
   let edge:typeof writer.seq|undefined
@@ -241,7 +272,7 @@ export function installAssistantAdmission(ctx:Context){
     const raw=e.data as {messageId?:unknown;projectionId?:unknown}
     const m=typeof raw.messageId==='string'?byId.get(raw.messageId):undefined
     const p=typeof raw.projectionId==='string'?byProjection.get(raw.projectionId):undefined
-    if(m&&m===p&&!seen.has(m)&&e.ignorable===true&&sameOutput(m,e.data,labels.get(m.messageId)))seen.add(m)
+    if(m&&m===p&&!seen.has(m)&&e.ignorable===true&&sameOutput(m,e.data,labels.get(m.messageId),attachmentsByMsg.get(m.messageId)))seen.add(m)
     else{if(m)conflicts.add(m);if(p)conflicts.add(p)}
    }
    edge=end
@@ -264,7 +295,8 @@ export function installAssistantAdmission(ctx:Context){
   for(const item of items){
    live()
    if(conflicts.has(item))continue
-   const data:TimelineItem={...labels.has(item.messageId)?{sourceLabel:labels.get(item.messageId)}:{},projectionId:item.projectionId,messageId:item.messageId,inputId:item.inputId,...item.ownerCommandId===undefined?{}:{ownerCommandId:item.ownerCommandId},kind:item.kind,content:item.content}
+   const itemAttachments=attachmentsByMsg.get(item.messageId)
+   const data:TimelineItem={...labels.has(item.messageId)?{sourceLabel:labels.get(item.messageId)}:{},projectionId:item.projectionId,messageId:item.messageId,inputId:item.inputId,...item.ownerCommandId===undefined?{}:{ownerCommandId:item.ownerCommandId},kind:item.kind,content:item.content,...itemAttachments?.length?{attachments:itemAttachments}:{}}
    if(!seen.has(item))appendPluginRecord(writer,'plugin:cluskit/assistant-output',data)
    if(!await ctx.sessions.flush(writer))throw Error('assistant_projection_not_persisted')
    await scan()

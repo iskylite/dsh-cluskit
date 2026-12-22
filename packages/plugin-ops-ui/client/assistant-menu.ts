@@ -137,7 +137,7 @@ export function installAssistantMenu(ctx:Context,store:AssistantStore,settings:(
    }
    const root=document.querySelector<HTMLElement>('.cluskit-panel')
    const panel=root?.querySelector<HTMLButtonElement>('[data-session-panel-toggle]')
-   const openTab=(kind:'cluskit-matter-detail'|'cluskit-resource-ledger')=>{
+   const openTab=(kind:'cluskit-matter-detail'|'cluskit-resource-ledger'|'cluskit-files')=>{
     if(!active(sessionId))return
     const sidebar=ctx.get('sidebarRight') as unknown as {openTabIn?:(session:SessionId,kind:string,options?:object)=>void}|undefined
     sidebar?.openTabIn?.(sessionId as SessionId,kind)
@@ -155,6 +155,7 @@ export function installAssistantMenu(ctx:Context,store:AssistantStore,settings:(
     {id:'audit',label:'导出脱敏运维诊断包',afterContent:true,disabled,run:()=>save(false),failureLabel:'诊断包导出失败，请检查助手连接。'},
     {id:'settings',afterContent:true,label:'跳至「设置 → Cluskit 运维」',run:()=>{if(active(sessionId))settings('policy')}},
     {id:'ledger',afterContent:true,label:'打开统一资源台账',run:()=>openTab('cluskit-resource-ledger')},
+    {id:'files',afterContent:true,label:'打开文件与暂存',run:()=>openTab('cluskit-files')},
    ]
   },
  }),'Cluskit: assistant header actions')

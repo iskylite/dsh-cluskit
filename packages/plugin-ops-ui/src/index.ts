@@ -1037,12 +1037,11 @@ export class OpsUiRemote extends TypertRemoteService{
   return {ok:true,mode,count:out.count,result:out.result,...(out.autoConfigCheck?{autoConfigCheck:out.autoConfigCheck}:{})}
  }
  listArtifacts(input:unknown){
-  const q=fields(input,'sessionId'),sessionId=id(q.sessionId)
+  const q=fields(input,'sessionId','taskId'),sessionId=id(q.sessionId)
+  const taskId=q.taskId===undefined?undefined:id(q.taskId)
   const items=this.ctx.cluskitDb.readTx(tx=>{
    if(!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get())return []
-   return tx.prepare(`SELECT a.*, t.code AS task_code, t.status AS task_status
-    FROM assistant_attachments a LEFT JOIN tasks t ON t.id=a.task_id
-    WHERE a.session_id=? AND a.status!='deleted' ORDER BY a.created_at DESC LIMIT 200`).all(sessionId).map((r:any)=>({
+   const mapRow=(r:any)=>({
     artifactId:String(r.artifact_id),
     filename:String(r.filename),
     kind:String(r.kind),
@@ -1053,7 +1052,43 @@ export class OpsUiRemote extends TypertRemoteService{
     status:String(r.status),
     locked:Boolean(r.task_id&&r.task_status&&r.task_status!=='completed'&&r.task_status!=='cancelled'&&r.task_status!=='failed'),
     createdAt:Number(r.created_at),
-   }))
+   })
+   if(!taskId){
+    return tx.prepare(`SELECT a.*, tc.task_code AS task_code, t.status AS task_status
+     FROM assistant_attachments a
+     LEFT JOIN tasks t ON t.id=a.task_id
+     LEFT JOIN task_codes tc ON tc.task_id=a.task_id
+     WHERE a.session_id=? AND a.status!='deleted' ORDER BY a.created_at DESC LIMIT 200`).all(sessionId).map(mapRow)
+   }
+   const triggerArtIds=new Set<string>()
+   const triggerRows=tx.prepare(`SELECT DISTINCT tr.payload_json
+    FROM assistant_triggers tr
+    JOIN assistant_inputs i ON i.trigger_id=tr.trigger_id
+    WHERE i.task_id=? OR i.input_id IN (SELECT input_id FROM assistant_input_ownership WHERE task_id=?)`).all(taskId,taskId) as Array<{payload_json?:unknown}>
+   for(const tr of triggerRows){
+    if(typeof tr.payload_json!=='string')continue
+    try{
+     const p=JSON.parse(tr.payload_json) as {artifactIds?:unknown}
+     if(Array.isArray(p.artifactIds))for(const aid of p.artifactIds)if(typeof aid==='string'&&aid.length>0)triggerArtIds.add(aid)
+    }catch{/* ignore malformed payload_json */}
+   }
+   const byTask=tx.prepare(`SELECT a.*, tc.task_code AS task_code, t.status AS task_status
+    FROM assistant_attachments a
+    LEFT JOIN tasks t ON t.id=a.task_id
+    LEFT JOIN task_codes tc ON tc.task_id=a.task_id
+    WHERE a.session_id=? AND a.task_id=? AND a.status!='deleted' ORDER BY a.created_at DESC LIMIT 200`).all(sessionId,taskId) as Array<any>
+   const seen=new Set(byTask.map(r=>String(r.artifact_id)))
+   const missing=[...triggerArtIds].filter(aid=>!seen.has(aid))
+   if(missing.length>0){
+    const extra=tx.prepare(`SELECT a.*, tc.task_code AS task_code, t.status AS task_status
+     FROM assistant_attachments a
+     LEFT JOIN tasks t ON t.id=a.task_id
+     LEFT JOIN task_codes tc ON tc.task_id=a.task_id
+     WHERE a.session_id=? AND a.artifact_id IN (${missing.map(()=>'?').join(',')}) AND a.status!='deleted'
+     ORDER BY a.created_at DESC LIMIT 200`).all(sessionId,...missing) as Array<any>
+    byTask.push(...extra)
+   }
+   return byTask.map(mapRow)
   })
   return {items}
  }
@@ -1076,15 +1111,18 @@ export class OpsUiRemote extends TypertRemoteService{
   return {ok:true,removed}
  }
  listStagedArtifacts(input:unknown){
-  const q=fields(input,'sessionId');id(q.sessionId)
+  const q=fields(input,'sessionId','taskId');id(q.sessionId)
+  const taskId=q.taskId===undefined?undefined:id(q.taskId)
   const items=this.ctx.cluskitDb.readTx(tx=>{
    if(!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_staged_artifacts'").get())return []
    const now=Date.now()
-   return tx.prepare(`SELECT s.*, c.name AS connection_name, c.transport AS connection_transport, t.status AS task_status
+   const sql=`SELECT s.*, c.name AS connection_name, c.transport AS connection_transport, t.status AS task_status
     FROM mcp_staged_artifacts s
-    LEFT JOIN mcp_connections c ON c.connection_id=s.connection_id
+    LEFT JOIN mcp_connections c ON c.id=s.connection_id
     LEFT JOIN tasks t ON t.id=s.task_id
-    WHERE s.status!='cleaned' ORDER BY s.updated_at DESC LIMIT 200`).all().map((r:any)=>({
+    WHERE s.status!='cleaned'${taskId?' AND s.task_id=?':''} ORDER BY s.updated_at DESC LIMIT 200`
+   const rows=taskId?tx.prepare(sql).all(taskId):tx.prepare(sql).all()
+   return rows.map((r:any)=>({
     stageId:String(r.stage_id),
     connectionId:String(r.connection_id),
     connectionName:String(r.connection_name??r.connection_id),

@@ -33,7 +33,7 @@ import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer
 import {normalizeEscapedNewlines} from './markdown-normalize.ts'
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
-import {parseAssetTableFile,type ExistingAssetSnapshot,type OfficeConvertHook} from './asset-table-parser.ts'
+import {parseAssetTableFile,type ExistingAssetSnapshot} from './asset-table-parser.ts'
 import {DEFAULT_STAGING_ROOT,sanitizeStagingFilename,computeLocalFileSha256} from '@cluskit/plugin-ops-mcp'
 import {resolveUiChangeBus} from './ui-change-bus.ts'
 
@@ -1043,14 +1043,6 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       const filePath=attachmentsSvc?.fileHostPath?.({attachmentId:String(row.native_attachment_id),name:String(row.filename),mimeType:String(row.mime_type),bytes:Number(row.size_bytes)})
       if(!filePath)return {ok:false,error:'artifact_host_path_unavailable',hint:'宿主未能提供该附件的只读本地路径，无法解析表格。'}
       const existingAssets=store.readTx((d:any)=>d.prepare('SELECT object_ref,display_name,physical_key,attributes_json FROM ops_assets WHERE kind=?').all('node') as ExistingAssetSnapshot[])
-      const officeKitRaw=ctx.get('officeKit') as {convert?:(src:string,opts:{format:string;outputDir?:string;sheet?:string})=>Promise<{path?:string;sheets?:string[];sheetName?:string}>}|undefined
-      const officeHook:OfficeConvertHook|undefined=officeKitRaw?.convert?{
-       convertToCsv:async(inputPath,outputDir,sheetName)=>{
-        const res=await officeKitRaw.convert!(inputPath,{format:'csv',outputDir,...(sheetName?{sheet:sheetName}:{})})
-        if(!res?.path)throw new Error('officekit_convert_no_output')
-        return {csvPath:res.path,...(res.sheets?{sheets:res.sheets}:{}),...(res.sheetName?{sheetName:res.sheetName}:{})}
-       },
-      }:undefined
       try{
        const parsed=await parseAssetTableFile({
         filePath,
@@ -1058,7 +1050,6 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
         ...(q.sheetName?{sheetName:q.sheetName}:{}),
         ...(q.columnOverrides?{columnOverrides:q.columnOverrides as never}:{}),
         existingAssets,
-        ...(officeHook?{officeKit:officeHook}:{}),
        })
        const now=Date.now()
        const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined}

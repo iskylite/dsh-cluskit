@@ -20,7 +20,7 @@ export type AdmissionState='pending_route'|'assigned'|'readonly'
 export interface AdmissionReceipt {admissionId:string;triggerId:string;inputId:string;state:AdmissionState;taskId?:string;duplicate:boolean}
 export interface AssistantInput {
  inputId:string;admissionId:string;triggerId:string;sessionId:string;content:string;
- state:string;taskId?:string;replyTo?:AssistantQuote;referenceTaskId?:string;threadKey?:string;materialIds:string[];createdAt:number
+ state:string;taskId?:string;replyTo?:AssistantQuote;referenceTaskId?:string;threadKey?:string;materialIds:string[];artifactIds?:string[];createdAt:number
  priorOwnership:{taskId:string;status:string;controlIntent:string;releaseReason:string|null}[]
  parentInputId?:string;intentId?:string;originSpan?:{start:number;end:number}
 }
@@ -177,7 +177,7 @@ function input(r:Row):AssistantInput {
  const p=JSON.parse(String(r.payload_json)) as AssistantAdmission
  return {inputId:String(r.input_id),admissionId:String(r.admission_id),triggerId:String(r.trigger_id),sessionId:String(r.session_id),content:typeof r.fragment_content==='string'?r.fragment_content:p.content,
  ...p.replyTo?{replyTo:p.replyTo}:{},...p.referenceTaskId?{referenceTaskId:p.referenceTaskId}:{},...p.threadKey?{threadKey:p.threadKey}:{},
- state:String(r.state),...(typeof r.task_id==='string'?{taskId:r.task_id}:{}),materialIds:typeof r.fragment_material_ids_json==='string'?JSON.parse(r.fragment_material_ids_json) as string[]:[...(p.materialIds??[])],createdAt:Number(r.created_at),priorOwnership:[],
+ state:String(r.state),...(typeof r.task_id==='string'?{taskId:r.task_id}:{}),materialIds:typeof r.fragment_material_ids_json==='string'?JSON.parse(r.fragment_material_ids_json) as string[]:[...(p.materialIds??[])],...(Array.isArray(p.artifactIds)&&p.artifactIds.length>0?{artifactIds:[...p.artifactIds]}:{}),createdAt:Number(r.created_at),priorOwnership:[],
  ...typeof r.parent_input_id==='string'?{parentInputId:r.parent_input_id}: {},
  ...typeof r.intent_id==='string'?{intentId:r.intent_id,originSpan:{start:Number(r.span_start),end:Number(r.span_end)}}:{}}
 }
@@ -538,6 +538,10 @@ export class AssistantInbox {
       stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
       d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      if(Array.isArray(original.artifactIds)&&original.artifactIds.length>0&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()){
+       const bind=d.prepare('UPDATE assistant_attachments SET task_id=COALESCE(task_id,?) WHERE artifact_id=?')
+       for(const aid of original.artifactIds)if(typeof aid==='string'&&aid.length>0)bind.run(taskId,aid)
+      }
       enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
       reply='未匹配已发布基准方案，已按无基线即席测试建任务并派发执行（结果标注「无基线标准 · 仅实测」）。'
      }
@@ -564,6 +568,10 @@ export class AssistantInbox {
       taskId=String(reusableDiscovery.id)
       d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,taskId)
       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      if(Array.isArray(original.artifactIds)&&original.artifactIds.length>0&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()){
+       const bind=d.prepare('UPDATE assistant_attachments SET task_id=COALESCE(task_id,?) WHERE artifact_id=?')
+       for(const aid of original.artifactIds)if(typeof aid==='string'&&aid.length>0)bind.run(taskId,aid)
+      }
       reply=reply??'已复用现有发现批次，请核对纳管确认卡完成入库。'
      }else if(resolvedKind==='discovery'){
       const body=JSON.stringify({oneTimeDraft:true,business:business??{domain:'discovery',intent:'prepare',workMode:'draft'},requirements:choice.quote,...contractMeta,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
@@ -575,6 +583,10 @@ export class AssistantInbox {
       stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
       d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      if(Array.isArray(original.artifactIds)&&original.artifactIds.length>0&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()){
+       const bind=d.prepare('UPDATE assistant_attachments SET task_id=COALESCE(task_id,?) WHERE artifact_id=?')
+       for(const aid of original.artifactIds)if(typeof aid==='string'&&aid.length>0)bind.run(taskId,aid)
+      }
       enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
       if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
      }else{
@@ -587,6 +599,10 @@ export class AssistantInbox {
       stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
       d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      if(Array.isArray(original.artifactIds)&&original.artifactIds.length>0&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()){
+       const bind=d.prepare('UPDATE assistant_attachments SET task_id=COALESCE(task_id,?) WHERE artifact_id=?')
+       for(const aid of original.artifactIds)if(typeof aid==='string'&&aid.length>0)bind.run(taskId,aid)
+      }
       enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
       if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
      }
@@ -595,6 +611,10 @@ export class AssistantInbox {
      if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')
      if(handedBackTo(d,actualId,String(t.id)))throw Error('assistant_handback_reassignment')
      taskId=String(t.id);own(d,actualId,t,now)
+     if(Array.isArray(original.artifactIds)&&original.artifactIds.length>0&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()){
+      const bind=d.prepare('UPDATE assistant_attachments SET task_id=COALESCE(task_id,?) WHERE artifact_id=?')
+      for(const aid of original.artifactIds)if(typeof aid==='string'&&aid.length>0)bind.run(taskId,aid)
+     }
      if(t.control_intent==='run'&&t.status==='active'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(taskId))enqueueRunIn(d,{taskId,causeKind:'task_input',causeRef:actualId,causeVersion:1,stage:'followup',inputIds:[actualId]},now)
      if(batch||choice.reply!==undefined)reply='已保存补充材料。'
     }else if(choice.kind==='control'){

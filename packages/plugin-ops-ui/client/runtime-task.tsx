@@ -348,19 +348,19 @@ function TaskFilesSection({sessionId,taskId,call}:{sessionId:string;taskId:strin
   const rawCall=call as unknown as <T>(m:string,r:object)=>Promise<T>
   let alive=true
   void Promise.allSettled([
-   rawCall<{items:{artifactId:string;filename:string;sizeBytes:number;kind:string}[]}>('listArtifacts',{sessionId}),
-   rawCall<{items:{stageId:string;remotePath:string;sizeBytes:number;state:string}[]}>('listStagedArtifacts',{taskId}),
+   rawCall<{items:{artifactId:string;filename:string;sizeBytes:number;kind:string;status:string;locked?:boolean}[]}>('listArtifacts',{sessionId,taskId}),
+   rawCall<{items:{stageId:string;filename:string;remotePath:string;sizeBytes:number;status:string;locked?:boolean}[]}>('listStagedArtifacts',{sessionId,taskId}),
   ]).then(([arts,stages])=>{
    if(!alive)return
    const next:TaskFileItem[]=[]
    if(arts.status==='fulfilled'){
     for(const a of arts.value?.items??[]){
-     next.push({id:a.artifactId,filename:a.filename,role:a.kind==='table'?'input':'output',sizeBytes:a.sizeBytes,status:'ready'})
+     next.push({id:a.artifactId,filename:a.filename,role:a.kind==='table'?'input':'output',sizeBytes:a.sizeBytes,status:a.status,locked:Boolean(a.locked)})
     }
    }
    if(stages.status==='fulfilled'){
     for(const s of stages.value?.items??[]){
-     next.push({id:s.stageId,filename:s.remotePath.split('/').pop()||s.stageId,role:'stage',sizeBytes:s.sizeBytes,status:s.state})
+     next.push({id:s.stageId,filename:s.filename||s.remotePath.split('/').pop()||s.stageId,role:'stage',sizeBytes:s.sizeBytes,status:s.status,locked:Boolean(s.locked)})
     }
    }
    setItems(next)
@@ -368,7 +368,7 @@ function TaskFilesSection({sessionId,taskId,call}:{sessionId:string;taskId:strin
   return ()=>{alive=false}
  },[sessionId,taskId,call])
  if(!items.length)return null
- return <TaskFilesCard items={items} onManageAll={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:open-dock',{detail:{sessionId,taskId,view:'cluskit-files'}}))}}/>
+ return <TaskFilesCard items={items} onManageAll={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId,kind:'cluskit-files'},cancelable:true}))}}/>
 }
 
 export function RuntimeDelegationCard({runtime,userPrompt,workerPrompt,defaultOpen=false}:{runtime:RuntimeTaskController;userPrompt:string;workerPrompt?:string;defaultOpen?:boolean}){

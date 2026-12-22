@@ -112,6 +112,8 @@ function createGuideProps(store:AssistantStore,rpcCall:unknown){
      title:()=>`统一资源台账 ${assets??0} 台 ›`,description:()=>'',icon:IconChecklistOutlineRegular},
     {id:'matter',kind:'cluskit-matter-detail',providerId:'cluskit-matter-detail',order:32,
      title:()=>`任务详情与管控 ${running} 运行中${pending?` · ${pending} 待处理`:''}`,description:()=> '查看运维任务、执行进展与回执',icon:IconChecklistOutlineRegular},
+    {id:'cluskit-files',kind:'cluskit-files',providerId:'cluskit-files',order:33,
+     title:()=>'文件与暂存',description:()=>'查看本会话上传文件与远端暂存',icon:IconChecklistOutlineRegular},
    ],[native,assets,running,pending]))
   }
   return {useGuideEntries:entries}

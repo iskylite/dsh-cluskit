@@ -2,10 +2,10 @@ import {createReadStream} from 'node:fs'
 import {isIP} from 'node:net'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {readFile} from 'node:fs/promises'
-import {extname,join} from 'node:path'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {readFile,mkdtemp,rm} from 'node:fs/promises'
+import {extname,join,posix} from 'node:path'
 import {tmpdir} from 'node:os'
+import {inflateRawSync} from 'node:zlib'
 
 const execFileAsync=promisify(execFile)
 
@@ -159,6 +159,181 @@ export async function readCsvFileRows(filePath:string,delimiter:','|'\t'):Promis
  return {headers,records}
 }
 
+function decodeXmlEntities(text:string):string{
+ return text
+  .replace(/&#x([0-9a-fA-F]+);/g,(_,h)=>String.fromCodePoint(parseInt(h,16)))
+  .replace(/&#(\d+);/g,(_,d)=>String.fromCodePoint(parseInt(d,10)))
+  .replace(/&lt;/g,'<')
+  .replace(/&gt;/g,'>')
+  .replace(/&quot;/g,'"')
+  .replace(/&apos;/g,"'")
+  .replace(/&amp;/g,'&')
+}
+
+function xmlAttr(tag:string,name:string):string|undefined{
+ const re=new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`,'i')
+ const m=re.exec(tag)
+ if(!m)return undefined
+ return decodeXmlEntities(m[2]??m[3]??'')
+}
+
+function extractZipEntries(buf:Buffer):Map<string,Buffer>{
+ // Locate End of Central Directory (EOCD) signature 0x06054b50 from the tail.
+ const minEocdOffset=Math.max(0,buf.length-65557)
+ let eocdOffset=-1
+ for(let i=buf.length-22;i>=minEocdOffset;i--){
+  if(buf.readUInt32LE(i)===0x06054b50){eocdOffset=i;break}
+ }
+ if(eocdOffset<0)throw new Error('xlsx_invalid_zip: missing end of central directory')
+ const totalEntries=buf.readUInt16LE(eocdOffset+10)
+ const cdOffset=buf.readUInt32LE(eocdOffset+16)
+ if(totalEntries===0xffff||cdOffset===0xffffffff)throw new Error('xlsx_unsupported_zip64')
+ const entries=new Map<string,Buffer>()
+ let pos=cdOffset
+ for(let i=0;i<totalEntries;i++){
+  if(pos+46>buf.length||buf.readUInt32LE(pos)!==0x02014b50)break
+  const method=buf.readUInt16LE(pos+10)
+  const compressedSize=buf.readUInt32LE(pos+20)
+  const nameLen=buf.readUInt16LE(pos+28)
+  const extraLen=buf.readUInt16LE(pos+30)
+  const commentLen=buf.readUInt16LE(pos+32)
+  const localHeaderOffset=buf.readUInt32LE(pos+42)
+  const name=buf.subarray(pos+46,pos+46+nameLen).toString('utf8')
+  pos+=46+nameLen+extraLen+commentLen
+  if(name.endsWith('/'))continue
+  if(localHeaderOffset+30>buf.length||buf.readUInt32LE(localHeaderOffset)!==0x04034b50)continue
+  const lNameLen=buf.readUInt16LE(localHeaderOffset+26)
+  const lExtraLen=buf.readUInt16LE(localHeaderOffset+28)
+  const dataStart=localHeaderOffset+30+lNameLen+lExtraLen
+  const dataEnd=dataStart+compressedSize
+  if(dataEnd>buf.length)continue
+  const slice=buf.subarray(dataStart,dataEnd)
+  if(method===0)entries.set(name,Buffer.from(slice))
+  else if(method===8)entries.set(name,inflateRawSync(slice))
+ }
+ return entries
+}
+
+function columnRefToIndex(ref:string):number{
+ let col=0
+ for(let i=0;i<ref.length;i++){
+  const code=ref.charCodeAt(i)
+  if(code>=65&&code<=90)col=col*26+(code-64)
+  else if(code>=97&&code<=122)col=col*26+(code-96)
+  else break
+ }
+ return col>0?col-1:-1
+}
+
+function parseSharedStringsXml(xml:string):string[]{
+ const out:string[]=[]
+ const siRe=/<(?:\w+:)?si(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?si>/g
+ let si:RegExpExecArray|null
+ while((si=siRe.exec(xml))!==null){
+  const body=si[1]??''
+  const parts:string[]=[]
+  const tRe=/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g
+  let t:RegExpExecArray|null
+  while((t=tRe.exec(body))!==null){
+   parts.push(decodeXmlEntities(t[1]??''))
+  }
+  out.push(parts.join(''))
+ }
+ return out
+}
+
+function parseWorksheetRows(xml:string,sharedStrings:readonly string[]):string[][]{
+ const rows:string[][]=[]
+ const rowRe=/<(?:\w+:)?row(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?row>/g
+ let rm:RegExpExecArray|null
+ while((rm=rowRe.exec(xml))!==null){
+  const rowBody=rm[1]??''
+  const cells:string[]=[]
+  let nextCol=0
+  const cellRe=/<(?:\w+:)?c(\s[^>]*)?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g
+  let cm:RegExpExecArray|null
+  while((cm=cellRe.exec(rowBody))!==null){
+   const attrs=cm[1]??''
+   const cellBody=cm[2]??''
+   const rAttr=xmlAttr(attrs,'r')
+   const colIdx=rAttr?columnRefToIndex(rAttr):nextCol
+   const resolvedCol=colIdx>=0?colIdx:nextCol
+   nextCol=resolvedCol+1
+   const cellType=xmlAttr(attrs,'t')??''
+   let val=''
+   if(cellType==='inlineStr'){
+    const parts:string[]=[]
+    const tRe=/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g
+    let t:RegExpExecArray|null
+    while((t=tRe.exec(cellBody))!==null)parts.push(decodeXmlEntities(t[1]??''))
+    val=parts.join('')
+   }else{
+    const vMatch=/<(?:\w+:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?v>/.exec(cellBody)
+    if(vMatch){
+     const raw=decodeXmlEntities(vMatch[1]??'')
+     if(cellType==='s'){
+      const idx=Number(raw)
+      val=Number.isInteger(idx)&&idx>=0&&idx<sharedStrings.length?sharedStrings[idx]!:''
+     }else if(cellType==='b'){
+      val=raw==='1'?'TRUE':raw==='0'?'FALSE':raw
+     }else{
+      val=raw
+     }
+    }
+   }
+   while(cells.length<resolvedCol)cells.push('')
+   cells[resolvedCol]=val
+  }
+  if(cells.some(c=>c.trim()!==''))rows.push(cells)
+ }
+ return rows
+}
+
+function resolveZipTarget(baseDir:string,target:string):string{
+ const normalized=target.replace(/\\/g,'/')
+ if(normalized.startsWith('/'))return normalized.slice(1)
+ return posix.normalize(posix.join(baseDir,normalized))
+}
+
+export async function readXlsxFileRows(filePath:string,sheetName?:string):Promise<{headers:string[];records:string[][];sheets:string[];sheetName:string}>{
+ const buf=await readFile(filePath)
+ const entries=extractZipEntries(buf)
+ const wbEntry=entries.get('xl/workbook.xml')
+ if(!wbEntry)throw new Error('xlsx_invalid_structure: missing xl/workbook.xml')
+ const wbXml=wbEntry.toString('utf8')
+ const relsXml=entries.get('xl/_rels/workbook.xml.rels')?.toString('utf8')??''
+ const rels=new Map<string,string>()
+ const relRe=/<(?:\w+:)?Relationship(\s[^>]*)\/?>/g
+ let relm:RegExpExecArray|null
+ while((relm=relRe.exec(relsXml))!==null){
+  const attrs=relm[1]??''
+  const id=xmlAttr(attrs,'Id')
+  const target=xmlAttr(attrs,'Target')
+  if(id&&target)rels.set(id,resolveZipTarget('xl',target))
+ }
+ const sheetEntries:{name:string;target:string}[]=[]
+ const sheetRe=/<(?:\w+:)?sheet(\s[^>]*)\/?>/g
+ let sm:RegExpExecArray|null
+ while((sm=sheetRe.exec(wbXml))!==null){
+  const attrs=sm[1]??''
+  const name=xmlAttr(attrs,'name')??''
+  const rid=xmlAttr(attrs,'r:id')??xmlAttr(attrs,'id')??''
+  const target=rels.get(rid)??(name?`xl/worksheets/sheet${sheetEntries.length+1}.xml`:'')
+  if(name&&target)sheetEntries.push({name,target})
+ }
+ if(!sheetEntries.length)throw new Error('xlsx_invalid_structure: no sheets found')
+ const sheets=sheetEntries.map(s=>s.name)
+ const chosen=sheetName?sheetEntries.find(s=>s.name===sheetName):sheetEntries[0]
+ if(!chosen)throw new Error(`xlsx_sheet_not_found: ${sheetName}`)
+ const wsEntry=entries.get(chosen.target)
+ if(!wsEntry)throw new Error(`xlsx_invalid_structure: missing worksheet ${chosen.target}`)
+ const ssEntry=entries.get('xl/sharedStrings.xml')
+ const sharedStrings=ssEntry?parseSharedStringsXml(ssEntry.toString('utf8')):[]
+ const allRows=parseWorksheetRows(wsEntry.toString('utf8'),sharedStrings)
+ if(!allRows.length)return {headers:[],records:[],sheets,sheetName:chosen.name}
+ return {headers:allRows[0]!,records:allRows.slice(1),sheets,sheetName:chosen.name}
+}
+
 async function convertSpreadsheetViaPython(inputPath:string,outputCsv:string,sheetName?:string):Promise<{sheets:string[];sheetName:string}>{
  const script=[
   'import csv, json, sys',
@@ -220,29 +395,60 @@ export async function parseAssetTableFile(input:{
   headers=parsed.headers
   records=parsed.records
  }else{
-  const tmp=await mkdtemp(join(tmpdir(),'cluskit-asset-table-'))
-  try{
-   let csvPath=join(tmp,'converted.csv')
-   if(input.officeKit?.convertToCsv){
+  let loaded=false
+  if(input.officeKit?.convertToCsv){
+   const tmp=await mkdtemp(join(tmpdir(),'cluskit-asset-table-'))
+   try{
     const res=await input.officeKit.convertToCsv(input.filePath,tmp,input.sheetName)
-    csvPath=res.csvPath
+    const content=await readFile(res.csvPath,'utf8')
+    if(!content.trim()){
+     headers=[];records=[]
+    }else{
+     const parsed=await readCsvFileRows(res.csvPath,',')
+     headers=parsed.headers
+     records=parsed.records
+    }
     sheets=res.sheets
     sheetName=res.sheetName??sheetName
-   }else{
+    loaded=true
+   }catch{
+    // Fall back to pure-Node OOXML parser or Python converter.
+   }finally{
+    await rm(tmp,{recursive:true,force:true}).catch(()=>{})
+   }
+  }
+  if(!loaded&&format==='xlsx'){
+   try{
+    const parsed=await readXlsxFileRows(input.filePath,input.sheetName)
+    headers=parsed.headers
+    records=parsed.records
+    sheets=parsed.sheets
+    sheetName=parsed.sheetName
+    loaded=true
+   }catch(err){
+    const msg=err instanceof Error?err.message:String(err)
+    if(msg.startsWith('xlsx_sheet_not_found:'))throw err
+    // Fall back to Python converter for exotic/unsupported xlsx encodings.
+   }
+  }
+  if(!loaded){
+   const tmp=await mkdtemp(join(tmpdir(),'cluskit-asset-table-'))
+   try{
+    const csvPath=join(tmp,'converted.csv')
     const res=await convertSpreadsheetViaPython(input.filePath,csvPath,input.sheetName)
     sheets=res.sheets
     sheetName=res.sheetName
+    const content=await readFile(csvPath,'utf8')
+    if(!content.trim()){
+     headers=[];records=[]
+    }else{
+     const parsed=await readCsvFileRows(csvPath,',')
+     headers=parsed.headers
+     records=parsed.records
+    }
+   }finally{
+    await rm(tmp,{recursive:true,force:true}).catch(()=>{})
    }
-   const content=await readFile(csvPath,'utf8')
-   if(!content.trim()){
-    headers=[];records=[]
-   }else{
-    const parsed=await readCsvFileRows(csvPath,',')
-    headers=parsed.headers
-    records=parsed.records
-   }
-  }finally{
-   await rm(tmp,{recursive:true,force:true}).catch(()=>{})
   }
  }
 
