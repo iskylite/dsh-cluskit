@@ -41,17 +41,31 @@ test('assistant composer supports text & file paste, + command menu, and message
   await expect(page.locator('.cluskit-composer [role="group"]')).toContainText('pasted-log.txt')
   await expect(page.locator('.cluskit-composer [role="group"] button')).toHaveCount(1)
 
-  // 3. "+" button opens the command menu instead of bypassing it.
+  // 3. "+" button opens the command menu and exposes the native local file picker.
   const addButton=page.locator('.cluskit-composer').getByRole('button',{name:/^(?:Add files or run commands|添加文件或运行命令)$/iu})
   await expect(addButton).toBeVisible()
   await addButton.click()
   const menu=page.locator('.cluskit-composer [data-trigger-menu]')
   await expect(menu).toBeVisible()
   await expect(menu.locator('[role="option"]').first()).toBeVisible()
-  await page.keyboard.press('Escape')
+  const fileOption=menu.locator('[role="option"]').filter({hasText:/^(?:文件|File)/iu}).first()
+  await expect(fileOption).toBeVisible()
+  const pickedUpload=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/session/uploadFileBinary'&&r.ok())
+  const [fileChooser]=await Promise.all([
+   page.waitForEvent('filechooser'),
+   fileOption.click(),
+  ])
+  await fileChooser.setFiles({
+   name:'picked-local.txt',
+   mimeType:'text/plain',
+   buffer:Buffer.from('picked-local-content\n'),
+  })
+  await pickedUpload
+  await expect(page.locator('.cluskit-composer [role="group"]')).toContainText('picked-local.txt')
+  await expect(page.locator('.cluskit-composer [role="group"] button')).toHaveCount(2)
   await expect(menu).toHaveCount(0)
 
-  // 4. Submit pasted text + pasted attachment through admitAssistantAttachments + admitAssistant.
+  // 4. Submit pasted text + pasted & picked attachments through admitAssistantAttachments + admitAssistant.
   const attachReq=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/cluskit.ui/admitAssistantAttachments')
   const admitReq=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/cluskit.ui/admitAssistant')
   await input.focus()
@@ -59,7 +73,7 @@ test('assistant composer supports text & file paste, + command menu, and message
   await attachReq
   const reqJson=(await admitReq).postDataJSON() as {payload?:{args?:{request?:{content?:string;materialIds?:string[]}}}}
   expect(reqJson.payload?.args?.request?.content).toBe('前缀 剪贴板粘贴文本')
-  expect(reqJson.payload?.args?.request?.materialIds).toHaveLength(1)
+  expect(reqJson.payload?.args?.request?.materialIds).toHaveLength(2)
   await expect(input).toHaveText('')
 
   // 5. Selecting text in a sent message and clicking Quote inserts into the assistant composer (blocks.set removed).

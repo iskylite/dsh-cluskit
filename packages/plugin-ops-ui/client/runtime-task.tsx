@@ -11,6 +11,7 @@ import {ActionTaskPanel} from './action-task.tsx'
 import type {ActionTaskMethod} from './action-task-model.ts'
 import type {PublicStream,StreamSnapshot} from './assistant-live.ts'
 import {DualPromptCard} from './task-detail/DualPromptCard.tsx'
+import {TaskFilesCard,type TaskFileItem} from './task-detail/TaskFilesCard.tsx'
 import './biz-cards.css'
 
 function Fields({rows}:{rows:readonly [string,React.ReactNode][]}){return <dl className="cluskit-card-facts">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
@@ -337,7 +338,37 @@ export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTas
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
   <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} confirmationSource={questions.some(q=>q.state==='answered')?'已通过对话问答确认执行（V2 即席基准）':'按本次对话委托执行（V2 即席基准）'} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+  <TaskFilesSection sessionId={sessionId} taskId={taskId} call={call}/>
  </section>
+}
+
+function TaskFilesSection({sessionId,taskId,call}:{sessionId:string;taskId:string;call:RuntimeCall}){
+ const [items,setItems]=useState<TaskFileItem[]>([])
+ useEffect(()=>{
+  const rawCall=call as unknown as <T>(m:string,r:object)=>Promise<T>
+  let alive=true
+  void Promise.allSettled([
+   rawCall<{items:{artifactId:string;filename:string;sizeBytes:number;kind:string}[]}>('listArtifacts',{sessionId}),
+   rawCall<{items:{stageId:string;remotePath:string;sizeBytes:number;state:string}[]}>('listStagedArtifacts',{taskId}),
+  ]).then(([arts,stages])=>{
+   if(!alive)return
+   const next:TaskFileItem[]=[]
+   if(arts.status==='fulfilled'){
+    for(const a of arts.value?.items??[]){
+     next.push({id:a.artifactId,filename:a.filename,role:a.kind==='table'?'input':'output',sizeBytes:a.sizeBytes,status:'ready'})
+    }
+   }
+   if(stages.status==='fulfilled'){
+    for(const s of stages.value?.items??[]){
+     next.push({id:s.stageId,filename:s.remotePath.split('/').pop()||s.stageId,role:'stage',sizeBytes:s.sizeBytes,status:s.state})
+    }
+   }
+   setItems(next)
+  })
+  return ()=>{alive=false}
+ },[sessionId,taskId,call])
+ if(!items.length)return null
+ return <TaskFilesCard items={items} onManageAll={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:open-dock',{detail:{sessionId,taskId,view:'cluskit-files'}}))}}/>
 }
 
 export function RuntimeDelegationCard({runtime,userPrompt,workerPrompt,defaultOpen=false}:{runtime:RuntimeTaskController;userPrompt:string;workerPrompt?:string;defaultOpen?:boolean}){

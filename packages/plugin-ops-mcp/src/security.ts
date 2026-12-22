@@ -31,6 +31,25 @@ export function unseal(home:string,id:string,blob:unknown):Record<string,string>
  return JSON.parse(Buffer.concat([d.update(b.subarray(12,-16)),d.final()]).toString('utf8')) as Record<string,string>
  }catch{return fail('invalid_credential_envelope')}
 }
+/** Patch 3 §4.1: AES-256-GCM envelope for target-node credentials with AAD bound to 'cred:' + credId. */
+export function sealCredential(home:string,credId:string,payload:{secret?:string;passphrase?:string}):Buffer|null{
+ if(!payload.secret&&!payload.passphrase)return null
+ const iv=randomBytes(12)
+ const cipher=createCipheriv('aes-256-gcm',key(home),iv)
+ cipher.setAAD(Buffer.from('cred:'+credId))
+ return Buffer.concat([iv,cipher.update(JSON.stringify(payload),'utf8'),cipher.final(),cipher.getAuthTag()])
+}
+export function unsealCredential(home:string,credId:string,blob:unknown):{secret?:string;passphrase?:string}{
+ if(blob===null||blob===undefined)return {}
+ if(!(blob instanceof Uint8Array))return fail('invalid_credential_envelope')
+ try{
+  const b=Buffer.from(blob)
+  const decipher=createDecipheriv('aes-256-gcm',key(home),b.subarray(0,12))
+  decipher.setAAD(Buffer.from('cred:'+credId))
+  decipher.setAuthTag(b.subarray(-16))
+  return JSON.parse(Buffer.concat([decipher.update(b.subarray(12,-16)),decipher.final()]).toString('utf8')) as {secret?:string;passphrase?:string}
+ }catch{return fail('invalid_credential_envelope')}
+}
 export function scrub(value:unknown,values:Record<string,string>):unknown{
  const list=Object.entries(values).filter(([,v])=>v.length).sort((a,b)=>b[1].length-a[1].length)
  const str=(s:string)=>list.reduce((v,[k,secret])=>v.split(secret).join('[REDACTED:'+k+']'),s)

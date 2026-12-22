@@ -20,6 +20,9 @@ import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './car
 import {LocalRsiActions,QuoteActionButton} from './assistant-bubbles.tsx'
 import {OpsMarkdown} from './ops-markdown.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
+import {StageArtifactCard,type StageCardState} from './stage-artifact-card.tsx'
+import {RuntimeAuthCard} from './runtime-auth-card.tsx'
+import type {VaultCredRow} from './settings-credentials.tsx'
 import './biz-cards.css'
 
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
@@ -33,6 +36,8 @@ const labels={
  'intake.gaps':'立项前缺漏检查','intake.template':'模板选单','intake.batch_precheck':'批量目标与 D-17 预检','intake.seed_confirm':'标杆采集确认','intake.seed_review':'回填草案审校与发布','intake.diff_actions':'配置检查差异与下一步','intake.dual_sync':'历史卡已同步',
  'intake.template_diff':'创建 / 更新运维模板确认','intake.ledger_field_diff':'资产台账字段变更确认',
  'cluskit.task.proposal':'跨领域联动任务提案',
+ 'cluskit.artifact.stage':'本地文件投递确认',
+ 'cluskit.auth.credential':'节点认证凭据补录',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
  authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准并启动这组基准动作',reject_benchmark_work:'拒绝这组基准动作',
@@ -591,6 +596,35 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
  </div>
 }
 
+function RuntimeAuthCardWrapper({view,call,onCancel,onRefresh}:{view:CardView;call?:Call|undefined;onCancel:()=>void;onRefresh?:(()=>void)|undefined}){
+ const f=view.facts
+ const [creds,setCreds]=useState<VaultCredRow[]>([])
+ useEffect(()=>{
+  if(!call)return
+  const rawCall=call as unknown as <T>(m:string,r:object)=>Promise<T>
+  void rawCall<{items:VaultCredRow[]}>('listCredentials',{}).then(r=>setCreds(r?.items??[])).catch(()=>{})
+ },[call])
+ return <RuntimeAuthCard
+  cardId={val(f.cardId,'auth')}
+  taskId={val(f.taskId,'')}
+  taskLabel={val(f.taskLabel,'运维任务')}
+  targetScopeLabel={val(f.targetScopeLabel,'')}
+  channel={f.channel==='outband_bmc'?'outband_bmc':'inband_ssh'}
+  state={f.authState==='auth_failed'?'auth_failed':'waiting_auth'}
+  reason={val(f.reason,'需要认证凭据以继续执行')}
+  {...(typeof f.credId==='string'?{credId:f.credId}:{})}
+  {...(typeof f.credName==='string'?{credName:f.credName}:{})}
+  existingCreds={creds}
+  onSubmit={async payload=>{
+   if(!call)return
+   const rawCall=call as unknown as <T>(m:string,r:object)=>Promise<T>
+   await rawCall('submitCredential',payload)
+   onRefresh?.()
+  }}
+  onCancel={onCancel}
+ />
+}
+
 export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh}:{
  view:CardView;phase:string|undefined;open:()=>boolean;call?:Call|undefined;sessionId?:string|undefined;cardId?:string|undefined;onRefresh?:(()=>void)|undefined
 }){
@@ -750,6 +784,22 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
    {Array.isArray(f.items)&&f.items.length>0&&<ul className="cluskit-card-items">{arr(f.items).map((item,i)=><li key={i}>{val(item.label,val(item.title,'条目 '+(i+1)))}{typeof item.detail==='string'&&item.detail?` · ${item.detail}`:''}</li>)}</ul>}
    {typeof f.reason==='string'&&f.reason&&<p className="cluskit-card-note">{f.reason}</p>}
   </>}
+
+  {action==='cluskit.artifact.stage'&&<StageArtifactCard
+   stageId={val(f.stageId,'stage')}
+   sourcePath={val(f.sourcePath,'')}
+   sizeBytes={typeof f.sizeBytes==='number'?f.sizeBytes:0}
+   sha256={val(f.sha256,'')}
+   connectionName={val(f.connectionName,'')}
+   remotePath={val(f.remotePath,'')}
+   stagingDir={val(f.stagingDir,'/var/tmp/cluskit-staging')}
+   state={(typeof f.stageState==='string'?f.stageState:'pending_confirm') as StageCardState}
+   onConfirm={()=>void submit('confirm_stage')}
+   onCancel={()=>void submit('cancel')}
+   onRetryWithDir={dir=>void submit('confirm_stage',{stagingDir:dir})}
+  />}
+
+  {action==='cluskit.auth.credential'&&<RuntimeAuthCardWrapper view={view} call={call} onCancel={()=>void submit('cancel')} onRefresh={onRefresh}/>}
 
   {action==='cluskit.mcp.tool_review'&&<p>{val(f.name)} · {arr(f.tools).length} 个工具</p>}
   {action==='cluskit.discovery.review'&&state==='settled'&&f.receipt&&<DiscoveryResult view={view}/>}

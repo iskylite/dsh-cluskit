@@ -1,4 +1,4 @@
-export const activityModules=['user','assistant','timer','external','router','runtime','worker','tool','mcp','watchdog','analyst'] as const
+export const activityModules=['user','assistant','timer','external','router','runtime','worker','tool','mcp','watchdog','analyst','file','parse','stage'] as const
 export const activitySources=['user','schedule','external','system','unknown'] as const
 export const activityStatuses=['registered','triggered','accepted','proposed','waiting','running','dispatched','received','partial','verified','unknown','failed','cancelled','replied','observed','completed'] as const
 export type ActivityModule=typeof activityModules[number]

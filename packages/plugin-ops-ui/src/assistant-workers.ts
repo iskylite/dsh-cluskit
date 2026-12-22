@@ -33,6 +33,87 @@ import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer
 import {normalizeEscapedNewlines} from './markdown-normalize.ts'
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
+import {parseAssetTableFile,type ExistingAssetSnapshot,type OfficeConvertHook} from './asset-table-parser.ts'
+import {DEFAULT_STAGING_ROOT,sanitizeStagingFilename,computeLocalFileSha256} from '@cluskit/plugin-ops-mcp'
+import {resolveUiChangeBus} from './ui-change-bus.ts'
+
+const OFFICE_NATIVE_TOOL_NAMES=['skill','load_workspace_dependencies','document_convert','document_render','document_recalculate'] as const
+
+type BoundArtifactMeta={
+ artifactId:string
+ nativeAttachmentId:string
+ filename:string
+ extension:string
+ mimeType:string
+ kind:'table'|'document'|'binary'
+ sizeBytes:number
+ sha256:string
+ role:'input'|'output'
+ status:string
+ readOnlyPath?:string
+}
+
+function boundArtifactsForClaim(ctx:Context,store:{readTx:(f:(d:any)=>any)=>any},claim:WorkerClaim):{metadata:BoundArtifactMeta[];readRoots:string[]}{
+ const rows=store.readTx((d:any)=>{
+  const exists=d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get()
+  if(!exists)return []
+  // Collect artifactIds referenced by task_id OR trigger payload_json.
+  const triggerArtIds=new Set<string>()
+  const tRows=d.prepare(`SELECT t.payload_json FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id WHERE i.task_id=?`).all(claim.taskId) as {payload_json:string}[]
+  for(const tr of tRows){
+   try{
+    const p=JSON.parse(tr.payload_json) as {artifactIds?:string[]}
+    if(Array.isArray(p.artifactIds))for(const aid of p.artifactIds)if(typeof aid==='string')triggerArtIds.add(aid)
+   }catch{}
+  }
+  const byTask=d.prepare('SELECT * FROM assistant_attachments WHERE task_id=? AND status!=? ORDER BY created_at ASC').all(claim.taskId,'deleted') as Record<string,unknown>[]
+  const out=[...byTask]
+  const seen=new Set(byTask.map(r=>String(r.artifact_id)))
+  if(triggerArtIds.size>0){
+   const missing=[...triggerArtIds].filter(id=>!seen.has(id))
+   if(missing.length>0){
+    const found=d.prepare(`SELECT * FROM assistant_attachments WHERE artifact_id IN (${missing.map(()=>'?').join(',')}) AND status!='deleted'`).all(...missing) as Record<string,unknown>[]
+    out.push(...found)
+   }
+  }
+  return out
+ }) as Record<string,unknown>[]
+
+ const attachmentsSvc=ctx.get('attachments') as {fileHostPath?:(ref:{attachmentId:string;name?:string;mimeType?:string;bytes?:number})=>string|undefined}|undefined
+ const readRoots:string[]=[]
+ const metadata:BoundArtifactMeta[]=rows.map(r=>{
+  const nativeId=String(r.native_attachment_id)
+  const filename=String(r.filename)
+  const mimeType=String(r.mime_type)
+  const sizeBytes=Number(r.size_bytes)
+  let readOnlyPath:string|undefined
+  try{
+   readOnlyPath=attachmentsSvc?.fileHostPath?.({attachmentId:nativeId,name:filename,mimeType,bytes:sizeBytes})
+  }catch{}
+  if(readOnlyPath)readRoots.push(readOnlyPath)
+  return {
+   artifactId:String(r.artifact_id),
+   nativeAttachmentId:nativeId,
+   filename,
+   extension:String(r.extension),
+   mimeType,
+   kind:String(r.kind) as BoundArtifactMeta['kind'],
+   sizeBytes,
+   sha256:String(r.sha256),
+   role:(String(r.role)==='output'?'output':'input') as 'input'|'output',
+   status:String(r.status),
+   ...(readOnlyPath?{readOnlyPath}:{}),
+  }
+ })
+ return {metadata,readRoots}
+}
+
+export function officeSkillAllowed(domain:string,execName:string,args:unknown):PolicyPreDecision{
+ if(execName!=='skill'||domain==='general')return undefined
+ const skillName=args&&typeof args==='object'&&!Array.isArray(args)?String((args as Record<string,unknown>).skill??(args as Record<string,unknown>).name??''):''
+ if(skillName.toLowerCase()!=='office')return {kind:'deny',reason:'当前领域仅按需放行 office 技能用于文档/表格处理。'}
+ return undefined
+}
 import {createSubagentManager,selectToolAssemblyMode,persistSubagentRecord,readPersistedSubagents,type SubagentRecord} from './worker-subagents.ts'
 function toDshSandboxMode(mode:PermissionMode):DshSandboxMode{
  if(mode==='read-only')return 'read-only'
@@ -524,19 +605,31 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
    const allowedTools=new Set<string>(domains||review?['assistant_worker_context','assistant_worker_report']:[...workerTools,...(actionEnabled?actionTools:[])])
    const reservedTools=new Set<string>(allowedTools)
    if(capability){
+    const boundArts=boundArtifactsForClaim(ctx,store,claim)
+    const needsOfficeTools=boundArts.metadata.some(a=>a.kind==='document'||a.kind==='table')
     for(const name of workspaceToolNames)allowedTools.add(name)
     for(const suffix of ['spawn_subagent','wait_subagent','read_subagent_result'])allowedTools.add('assistant_worker_'+suffix)
     if(deterministicDomain)allowedTools.add('assistant_worker_propose_task')
     if(terminalHandoff)allowedTools.add('assistant_worker_terminal_handoff')
-    if(capability.domain==='discovery')allowedTools.add('assistant_worker_discovery_scan')
+    if(capability.domain==='discovery'){
+     allowedTools.add('assistant_worker_discovery_scan')
+     allowedTools.add('assistant_worker_parse_asset_table')
+    }
+    if(capability.domain==='configuration'||capability.domain==='general'||capability.domain==='incident'||capability.domain==='benchmark'||capability.domain==='delivery'){
+     allowedTools.add('assistant_worker_stage_artifact')
+    }
+    if(needsOfficeTools){
+     for(const name of OFFICE_NATIVE_TOOL_NAMES)allowedTools.add(name)
+    }
     if(fullCapabilityDomain(capability.domain))allowedTools.add('bash')
     if(capability.mcpTools.length){allowedTools.add('mcp_load_tools');allowedTools.add('mcp_read_receipt')}
     for(const tool of capability.mcpTools)allowedTools.add(tool.publicName)
-    for(const name of allowedTools)if(!(workspaceToolNames as readonly string[]).includes(name)&&name!=='bash')reservedTools.add(name)
+    for(const name of allowedTools)if(!(workspaceToolNames as readonly string[]).includes(name)&&name!=='bash'&&!(OFFICE_NATIVE_TOOL_NAMES as readonly string[]).includes(name))reservedTools.add(name)
    }
    // Capture the host-native definitions before the isolated root replaces
    // inherited tools: general domain admits all non-colliding standard/host
-   // tools, incident admits workspace + bash, deterministic domains admit workspace.
+   // tools, incident admits workspace + bash, deterministic domains admit workspace
+   // (plus selectively allowed office tools when bound to document/table artifacts).
    const inheritedNative=new Map<string,ToolDefinition>()
    if(capability){
     if(capability.domain==='general'){
@@ -548,7 +641,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       }
      }catch{/* fallback to explicit workspace/bash lookup when getAll is unavailable */}
     }
-    for(const name of [...workspaceToolNames,...fullCapabilityDomain(capability.domain)?['bash']:[]]){
+    const officeCandidate=boundArtifactsForClaim(ctx,store,claim).metadata.some(a=>a.kind==='document'||a.kind==='table')?OFFICE_NATIVE_TOOL_NAMES:[]
+    for(const name of [...workspaceToolNames,...fullCapabilityDomain(capability.domain)?['bash']:[],...officeCandidate]){
      if(inheritedNative.has(name))continue
      try{const definition=agentCtx.tools.get(name,agent);if(definition)inheritedNative.set(name,definition)}catch{/* ambiguous host definition is not exposed */}
     }
@@ -875,6 +969,131 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       })}catch{/* handoff hint still returns to the Worker/model */}
       return handoff
      }})
+    if(capability.domain==='configuration'||capability.domain==='general'||capability.domain==='incident'||capability.domain==='benchmark'||capability.domain==='delivery')agentCtx.tools.register({name:'assistant_worker_stage_artifact',description:'将已通过 Composer 登记的制品（artifactId）投递至远端 MCP 暂存目录（返回 remotePath 供 packagePath 使用）。严禁仅凭用户对话文本静默读取本机任意路径外发——直接传入 localPath 时必须先经用户「本地文件投递确认」卡一次一授权。',
+     parameters:{type:'object',properties:{connectionId:{type:'string'},artifactId:{type:'string'},localPath:{type:'string'},stagingRoot:{type:'string'},isWebRemote:{type:'boolean'}},required:['connectionId'],additionalProperties:false},output:jsonOutput,
+     async execute(raw){
+      assert(claim)
+      const q=z.object({
+       connectionId:key,
+       artifactId:key.optional(),
+       localPath:z.string().min(1).max(1024).optional(),
+       stagingRoot:z.string().min(1).max(240).optional(),
+       isWebRemote:z.boolean().optional(),
+      }).strict().parse(raw)
+      if(!q.artifactId&&!q.localPath)return {ok:false,error:'invalid_stage_request',hint:'必须提供 artifactId 或经用户确认的 localPath。'}
+      if(!q.artifactId&&q.localPath&&q.isWebRemote){
+       return {ok:false,error:'mcp_staging_web_local_path_blocked',hint:'当前为 Web 远端模式，无法直接访问用户本机路径；请引导用户通过对话框附件按钮选择上传。'}
+      }
+      const root=(q.stagingRoot||DEFAULT_STAGING_ROOT).replace(/\/+$/,'')||DEFAULT_STAGING_ROOT
+      if(!root.startsWith('/')||root.includes('..')||/[\u0000-\u001f]/.test(root)){
+       return {ok:false,error:'invalid_staging_root',hint:'远端暂存目录必须是安全的绝对路径。'}
+      }
+      const stageId='stg_'+randomUUID()
+      const now=Date.now()
+      const bus=resolveUiChangeBus(ctx)
+      if(!q.artifactId&&q.localPath){
+       // Security redline: prompt-supplied local path MUST require one-shot A2UI confirmation card.
+       let sha256='pending',sizeBytes=0
+       try{const c=await computeLocalFileSha256(q.localPath);sha256=c.sha256;sizeBytes=c.sizeBytes}catch(err){
+        return {ok:false,error:'assistant_attachment_invalid_path',detail:err instanceof Error?err.message:String(err)}
+       }
+       const safeName=sanitizeStagingFilename(q.localPath)
+       const remotePath=`${root}/${sha256}/${safeName}`
+       store.writeTx((d:any)=>{
+        d.prepare(`INSERT INTO mcp_staged_artifacts
+         (stage_id,artifact_id,connection_id,task_id,local_path,filename,size_bytes,sha256,remote_path,staging_root,status,error_code,error_detail,ttl_expires_at,created_at,updated_at)
+         VALUES(?,NULL,?,?,?,?,?,?,?,?,'pending_confirm',NULL,NULL,?,?,?)`).run(
+         stageId,q.connectionId,claim.taskId,q.localPath,safeName,sizeBytes,sha256,remotePath,root,now+24*3600*1000,now,now,
+        )
+       })
+       bus.emit({domains:['all'],taskIds:[claim.taskId],sessionIds:[claim.sourceSessionId]})
+       return {ok:true,requiresConfirmation:true,stageId,status:'pending_confirm',errorCode:'mcp_staging_path_requires_confirmation',remotePath,sha256,sizeBytes,hint:'已弹出「本地文件投递确认」卡等待用户一次一授权，请勿绕过或静默重试。'}
+      }
+      const row=store.readTx((d:any)=>d.prepare('SELECT * FROM assistant_attachments WHERE artifact_id=? AND status!=?').get(q.artifactId,'deleted') as Record<string,unknown>|undefined)
+      if(!row)return {ok:false,error:'artifact_not_found',hint:'未找到指定 artifactId。'}
+      const safeName=sanitizeStagingFilename(String(row.filename))
+      const sha256=String(row.sha256)
+      const sizeBytes=Number(row.size_bytes)
+      const remotePath=`${root}/${sha256}/${safeName}`
+      store.writeTx((d:any)=>{
+       d.prepare("UPDATE assistant_attachments SET task_id=COALESCE(task_id,?),status='staging' WHERE artifact_id=?").run(claim.taskId,q.artifactId)
+       d.prepare(`INSERT INTO mcp_staged_artifacts
+        (stage_id,artifact_id,connection_id,task_id,local_path,filename,size_bytes,sha256,remote_path,staging_root,status,error_code,error_detail,ttl_expires_at,created_at,updated_at)
+        VALUES(?,?,?,?,NULL,?,?,?,?,?,'staging',NULL,NULL,?,?,?)`).run(
+        stageId,q.artifactId,q.connectionId,claim.taskId,safeName,sizeBytes,sha256,remotePath,root,now+24*3600*1000,now,now,
+       )
+      })
+      bus.emitProgress({key:stageId,taskId:claim.taskId,artifactId:q.artifactId!,stageId,step:'local_hash',transferredBytes:0,totalBytes:sizeBytes,percent:0,speedBps:0,etaSec:null,at:now})
+      return {ok:true,stageId,artifactId:q.artifactId,connectionId:q.connectionId,remotePath,sha256,sizeBytes,status:'staging'}
+     }})
+    if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_parse_asset_table',description:'确定性解析资产表格附件（.csv/.tsv/.xlsx/.xls/.ods）。自动识别中英文列、校验 IP、去重 SN 并与 ops_assets 增量比对；仅返回精简统计与异常样本（严禁将多 MB 原文灌入上下文）。若存在多 Sheet 或列歧义，请用 assistant_worker_question 一次性追问。',
+     parameters:{type:'object',properties:{artifactId:{type:'string'},sheetName:{type:'string'},columnOverrides:{type:'object',additionalProperties:{type:'string'}},stageBatch:{type:'boolean'},admitMode:{type:'string',enum:['direct','probe_first']}},required:['artifactId'],additionalProperties:false},output:jsonOutput,
+     async execute(raw){
+      assert(claim)
+      const q=z.object({
+       artifactId:key,
+       sheetName:z.string().min(1).max(128).optional(),
+       columnOverrides:z.record(z.string(),z.string()).optional(),
+       stageBatch:z.boolean().optional(),
+       admitMode:z.enum(['direct','probe_first']).optional(),
+      }).strict().parse(raw)
+      const row=store.readTx((d:any)=>d.prepare('SELECT * FROM assistant_attachments WHERE artifact_id=? AND status!=?').get(q.artifactId,'deleted') as Record<string,unknown>|undefined)
+      if(!row)return {ok:false,error:'artifact_not_found',hint:'未找到指定表格附件元数据，请确认 artifactId。'}
+      const attachmentsSvc=ctx.get('attachments') as {fileHostPath?:(ref:{attachmentId:string;name?:string;mimeType?:string;bytes?:number})=>string|undefined}|undefined
+      const filePath=attachmentsSvc?.fileHostPath?.({attachmentId:String(row.native_attachment_id),name:String(row.filename),mimeType:String(row.mime_type),bytes:Number(row.size_bytes)})
+      if(!filePath)return {ok:false,error:'artifact_host_path_unavailable',hint:'宿主未能提供该附件的只读本地路径，无法解析表格。'}
+      const existingAssets=store.readTx((d:any)=>d.prepare('SELECT object_ref,display_name,physical_key,attributes_json FROM ops_assets WHERE kind=?').all('node') as ExistingAssetSnapshot[])
+      const officeKitRaw=ctx.get('officeKit') as {convert?:(src:string,opts:{format:string;outputDir?:string;sheet?:string})=>Promise<{path?:string;sheets?:string[];sheetName?:string}>}|undefined
+      const officeHook:OfficeConvertHook|undefined=officeKitRaw?.convert?{
+       convertToCsv:async(inputPath,outputDir,sheetName)=>{
+        const res=await officeKitRaw.convert!(inputPath,{format:'csv',outputDir,...(sheetName?{sheet:sheetName}:{})})
+        if(!res?.path)throw new Error('officekit_convert_no_output')
+        return {csvPath:res.path,...(res.sheets?{sheets:res.sheets}:{}),...(res.sheetName?{sheetName:res.sheetName}:{})}
+       },
+      }:undefined
+      try{
+       const parsed=await parseAssetTableFile({
+        filePath,
+        filename:String(row.filename),
+        ...(q.sheetName?{sheetName:q.sheetName}:{}),
+        ...(q.columnOverrides?{columnOverrides:q.columnOverrides as never}:{}),
+        existingAssets,
+        ...(officeHook?{officeKit:officeHook}:{}),
+       })
+       const now=Date.now()
+       const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined}
+       store.writeTx((d:any)=>{
+        d.prepare("UPDATE assistant_attachments SET status='parsed',task_id=COALESCE(task_id,?),summary_json=? WHERE artifact_id=?").run(claim.taskId,JSON.stringify(summaryPayload),q.artifactId)
+        d.prepare(`INSERT INTO assistant_file_milestones
+         (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
+         VALUES(?,?,?,?,NULL,'parse','parsed','成功',?,?,?)`).run(
+         'ms_'+randomUUID(),claim.sourceSessionId,claim.taskId,q.artifactId,
+         `表格解析：${String(row.filename)}（共 ${parsed.stats.totalRows} 行，新增 ${parsed.stats.newCount}，异常 ${parsed.stats.invalidCount}）`,
+         JSON.stringify(parsed.stats),now,
+        )
+       })
+       return {
+        ok:true,
+        artifactId:q.artifactId,
+        filename:String(row.filename),
+        format:parsed.format,
+        sheetName:parsed.sheetName,
+        sheets:parsed.sheets,
+        needsColumnClarification:parsed.needsColumnClarification,
+        headers:parsed.headers,
+        columnMapping:parsed.columnMapping,
+        unmappedHeaders:parsed.unmappedHeaders,
+        stats:parsed.stats,
+        anomalies:parsed.anomalies,
+        sampleRows:parsed.sampleRows,
+        stagedBatchReady:Boolean(q.stageBatch&&!parsed.needsColumnClarification),
+        admitMode:q.admitMode??'probe_first',
+       }
+      }catch(err){
+       const msg=err instanceof Error?err.message:String(err)
+       return {ok:false,error:msg,hint:'表格解析失败；若缺少 openpyxl 或 officeKit 转换器，请引导用户改传 CSV/TSV 或补齐环境依赖。'}
+      }
+     }})
     if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_discovery_scan',description:'执行一次性只读资产发现扫描。支持显式传入 targets 与 excludeTargets（处理原文排除条件）；结果明细直接落库，仅返回精简计数摘要供汇报。',
      parameters:{type:'object',properties:{targets:{type:'array',items:{type:'string'},maxItems:1024},excludeTargets:{type:'array',items:{type:'string'},maxItems:1024},connectionId:{type:'string'}},additionalProperties:false},output:jsonOutput,
      async execute(raw,exec){
@@ -1045,8 +1264,12 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        return resolved??next()
       }
      }
+     const skillGuard=officeSkillAllowed(capability.domain,exec.name,exec.arguments)
+     if(skillGuard)return skillGuard
      const workerSpillDir=sessionSpillDir(ctx,claim.executionSessionId)
-     const decision=capabilityToolDecision(exec,capability,nudge,cwd,store,workerSpillDir?[workerSpillDir]:[])
+     const boundArts=boundArtifactsForClaim(ctx,store,claim)
+     const extraRoots=[...(workerSpillDir?[workerSpillDir]:[]),...boundArts.readRoots]
+     const decision=capabilityToolDecision(exec,capability,nudge,cwd,store,extraRoots)
      if(decision?.kind==='ask'){
       const resolved=resolveAsk(decision,actionKind)
       return resolved??next()
@@ -1212,7 +1435,10 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       if(!rsi?.readWorkerMaterial)throw Error('worker_material_reader_unavailable')
       return rsi.readWorkerMaterial(claim,{materialId:q.materialId,...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})
      }
-     const full=Buffer.from(JSON.stringify(runtime.context(claim)),'utf8'),offset=q.offset??0,limit=q.limit??32768
+     const baseContext=runtime.context(claim) as unknown as Record<string,unknown>
+     const boundArts=boundArtifactsForClaim(ctx,store,claim)
+     const enriched=boundArts.metadata.length?{...baseContext,attachments:boundArts.metadata}:baseContext
+     const full=Buffer.from(JSON.stringify(enriched),'utf8'),offset=q.offset??0,limit=q.limit??32768
      if(offset>full.length||offset<full.length&&(full[offset]!&0xc0)===0x80)throw Error('invalid_worker_context_offset')
      // Chunk boundaries follow UTF-8 code points; the next byte offset is explicit.
      let end=Math.min(full.length,offset+limit)

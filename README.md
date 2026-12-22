@@ -1,6 +1,6 @@
 # DeepSeek OPS-HARNESS
 
-产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.7`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
+产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.8`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
 基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，从侧栏「运维助手」统一进入，以任务为单位管理工作，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，分别提供 macOS Apple Silicon DMG 和 Linux Web 自解压包的构建脚本。
 
@@ -155,10 +155,10 @@ Next 的 macOS 侧栏沿用原生鲸鱼和 HARNESS 字标，右侧拼接曙光�
 
 默认输出到 `dist/`，不覆盖已有文件。以 arm64 对照件为例：
 
-- `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.7-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
+- `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.8-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
 - `comparison-only-receipt.json` 标明 `comparisonOnly: true`、`qualified: false` 和阻塞原因。构建成功不等于正式验收通过。
 
-macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。对照件仍禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.7`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.7`，构建号独立为 `CFBundleVersion=9`。
+macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。对照件仍禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.8`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.8`，构建号独立为 `CFBundleVersion=10`。
 
 Next 使用本仓库的独立 Electron 入口，先将数据、Agents、Electron 配置与日志定位到 `~/.dsh-cluskit-next/`，再加载原版 `lib/main.js`。入口不沿用外部 `DSH_HOME` 或 `DSH_AGENTS_HOME`，在 Next 进程内拦截 `dsh://` 注册，并隐藏管理全局 `dsh` 命令的菜单。打包时校验入口、上游主文件、应用标识及更新配置。这些措施不代表上游已经提供正式的独立 Profile 接口。
 

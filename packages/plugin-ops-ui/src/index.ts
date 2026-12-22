@@ -27,7 +27,13 @@ import {modes,type PolicyMode} from './policy.ts'
 import {installOpsContextPressureProjection} from './context-pressure-projection.ts'
 import {assistantTimelineProjection} from './assistant-admission.ts'
 import {assertAssistant,assertNotQuarantined} from './policy.ts'
-import {resolveAssistantAttachments,type AssistantAttachmentsRequest} from './assistant-attachments.ts'
+import {resolveAssistantAttachments,type AssistantAttachmentsRequest,type AssistantAttachmentsResult} from './assistant-attachments.ts'
+import {existsSync,readFileSync} from 'node:fs'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {CredentialVault,verifySshCredential,distributeSshPublicKey,type CredentialChannel,type CredentialAuthType,type CredentialScope} from '@cluskit/plugin-ops-mcp'
+import {DualModeScheduleStore,DualModeScheduleRunner,type SaveDualModeScheduleInput} from './dual-mode-schedules.ts'
+import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {installAssistantActions,type AssistantActions} from './assistant-actions.ts'
 import {installAssistantSources,type AssistantSourcePage} from './assistant-sources.ts'
 import {routerIntakePrecheck} from './assistant-router.ts'
@@ -50,11 +56,11 @@ export {deliveryActionSpec} from './delivery-cards.ts'
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['ledgerNodes','saveLedgerNode','skillComparison','organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','analyzeActivityStep','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync','configTemplateDiffCard','configLedgerFieldDiffCard','configIntakeTemplateDiffCard','configIntakeLedgerFieldDiffCard','configTemplateDiff','configLedgerFieldDiff','getPermissionMode','setPermissionMode','getSensingPolicy','setSensingPolicy','getAssistantPreferences','setAssistantPreferences','listTaskFlows','getTaskFlow','workerProjection','retryTaskFlowNode','approveTaskFlowNode','excludeTaskFlowFailed','pauseTaskFlow','resumeTaskFlow','cancelTaskFlow','activeUserWorksCount','acknowledgeWatchdog','admitDiscoveryBatch'] as const
+const methods=['ledgerNodes','saveLedgerNode','skillComparison','organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','analyzeActivityStep','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync','configTemplateDiffCard','configLedgerFieldDiffCard','configIntakeTemplateDiffCard','configIntakeLedgerFieldDiffCard','configTemplateDiff','configLedgerFieldDiff','getPermissionMode','setPermissionMode','getSensingPolicy','setSensingPolicy','getAssistantPreferences','setAssistantPreferences','listTaskFlows','getTaskFlow','workerProjection','retryTaskFlowNode','approveTaskFlowNode','excludeTaskFlowFailed','pauseTaskFlow','resumeTaskFlow','cancelTaskFlow','activeUserWorksCount','acknowledgeWatchdog','admitDiscoveryBatch','listArtifacts','deleteArtifact','cleanupUnreferencedArtifacts','listStagedArtifacts','cleanupExpiredStagedArtifacts','confirmStageArtifact','cancelStageArtifact','changeStageDirAndRetry','listCredentials','saveCredential','deleteCredential','recoverCredential','bindAssetCredential','batchBindAssetCredentials','resolveAssetAuth','submitCredential','listDualModeSchedules','saveDualModeSchedule','setDualModeScheduleEnabled','deleteDualModeSchedule','dryRunDualModeSchedule','solidifyDualModeSchedule','fallbackDualModeSchedule'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
  assistantPermission:AssistantPermissionService
- cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>;permission:AssistantPermissionService;sensing:ExternalSensingService}
+ cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<AssistantAttachmentsResult>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>;permission:AssistantPermissionService;sensing:ExternalSensingService}
  cluskitUiRemote:OpsUiRemote
 }}
 const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
@@ -62,6 +68,7 @@ const isRecordValue=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v=
 const optionalText=(v:unknown,limit:number):string=>{if(typeof v!=='string'||Buffer.byteLength(v,'utf8')>limit||v.includes('\0'))return fail('invalid_ops_ui_request');return v}
 export class OpsUiRemote extends TypertRemoteService{
  static inject=['cluskitUi','cluskitDb','typert']
+ #fallbackVault?:CredentialVault
  constructor(ctx:Context){super(ctx,'cluskitUiRemote',{namespace:uiNamespace})}
  private owner(){if(this.ctx.invocation?.peer.principal.kind!=='owner')return fail('ops_ui_owner_required');return this.ctx.cluskitUi}
  async organizeMcpDisplay(input:unknown){
@@ -317,7 +324,7 @@ export class OpsUiRemote extends TypertRemoteService{
  rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId','expectedBindingRevision','requestKey');return h.rebindAssistant(id(q.expectedSessionId),revision(q.expectedBindingRevision),id(q.requestKey))}
  admitAssistantAttachments(input:unknown){return this.owner().admitAttachments(input as AssistantAttachmentsRequest)}
  admitAssistant(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey','threadKey','replyTo')
+  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','artifactIds','readAttachmentKey','threadKey','replyTo')
   if(q.readAttachmentKey!==undefined){
    fields(input,'sessionId','readAttachmentKey')
    return h.admission.admit(this.ctx.cluskitDb.readTx(tx=>confirmFileReview(tx,id(q.sessionId),id(q.readAttachmentKey))))
@@ -329,7 +336,11 @@ export class OpsUiRemote extends TypertRemoteService{
   if(!Array.isArray(raw)||raw.length>4)return fail('invalid_ops_ui_request')
   const materialIds=raw.map(id)
   if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
-  return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,
+  const rawArtifacts=q.artifactIds??[]
+  if(!Array.isArray(rawArtifacts)||rawArtifacts.length>8)return fail('invalid_ops_ui_request')
+  const artifactIds=rawArtifacts.map(id)
+  if(new Set(artifactIds).size!==artifactIds.length)return fail('invalid_ops_ui_request')
+  return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,...(artifactIds.length?{artifactIds}:{}),
    ...q.replyTo===undefined?{}:{replyTo:parseQuote(q.replyTo)},
    ...q.referenceTaskId===undefined?{}:{referenceTaskId:id(q.referenceTaskId)},
    ...q.threadKey===undefined?{}:{threadKey:id(q.threadKey)},
@@ -1025,6 +1036,366 @@ export class OpsUiRemote extends TypertRemoteService{
   void host.admission.project(sessionId).catch(()=>{})
   return {ok:true,mode,count:out.count,result:out.result,...(out.autoConfigCheck?{autoConfigCheck:out.autoConfigCheck}:{})}
  }
+ listArtifacts(input:unknown){
+  const q=fields(input,'sessionId'),sessionId=id(q.sessionId)
+  const items=this.ctx.cluskitDb.readTx(tx=>{
+   if(!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_attachments'").get())return []
+   return tx.prepare(`SELECT a.*, t.code AS task_code, t.status AS task_status
+    FROM assistant_attachments a LEFT JOIN tasks t ON t.id=a.task_id
+    WHERE a.session_id=? AND a.status!='deleted' ORDER BY a.created_at DESC LIMIT 200`).all(sessionId).map((r:any)=>({
+    artifactId:String(r.artifact_id),
+    filename:String(r.filename),
+    kind:String(r.kind),
+    sizeBytes:Number(r.size_bytes),
+    sha256:String(r.sha256),
+    taskId:r.task_id?String(r.task_id):null,
+    taskCode:r.task_code?String(r.task_code):null,
+    status:String(r.status),
+    locked:Boolean(r.task_id&&r.task_status&&r.task_status!=='completed'&&r.task_status!=='cancelled'&&r.task_status!=='failed'),
+    createdAt:Number(r.created_at),
+   }))
+  })
+  return {items}
+ }
+ deleteArtifact(input:unknown){
+  const q=fields(input,'sessionId','artifactId'),sessionId=id(q.sessionId),artifactId=id(q.artifactId)
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   const row=tx.prepare(`SELECT a.artifact_id, t.status AS task_status FROM assistant_attachments a LEFT JOIN tasks t ON t.id=a.task_id WHERE a.artifact_id=? AND a.session_id=?`).get(artifactId,sessionId) as {artifact_id:string;task_status:string|null}|undefined
+   if(!row)return fail('artifact_not_found')
+   if(row.task_status&&!['completed','cancelled','failed'].includes(row.task_status))return fail('artifact_locked_by_active_task')
+   tx.prepare("UPDATE assistant_attachments SET status='deleted' WHERE artifact_id=? AND session_id=?").run(artifactId,sessionId)
+   return {ok:true,artifactId}
+  })
+ }
+ cleanupUnreferencedArtifacts(input:unknown){
+  const q=fields(input,'sessionId'),sessionId=id(q.sessionId)
+  const removed=this.ctx.cluskitDb.writeTx(tx=>{
+   const res=tx.prepare("UPDATE assistant_attachments SET status='deleted' WHERE session_id=? AND task_id IS NULL AND status IN ('registered','archived')").run(sessionId)
+   return Number(res.changes??0)
+  })
+  return {ok:true,removed}
+ }
+ listStagedArtifacts(input:unknown){
+  const q=fields(input,'sessionId');id(q.sessionId)
+  const items=this.ctx.cluskitDb.readTx(tx=>{
+   if(!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_staged_artifacts'").get())return []
+   const now=Date.now()
+   return tx.prepare(`SELECT s.*, c.name AS connection_name, c.transport AS connection_transport, t.status AS task_status
+    FROM mcp_staged_artifacts s
+    LEFT JOIN mcp_connections c ON c.connection_id=s.connection_id
+    LEFT JOIN tasks t ON t.id=s.task_id
+    WHERE s.status!='cleaned' ORDER BY s.updated_at DESC LIMIT 200`).all().map((r:any)=>({
+    stageId:String(r.stage_id),
+    connectionId:String(r.connection_id),
+    connectionName:String(r.connection_name??r.connection_id),
+    transport:String(r.connection_transport??'ssh_stdio'),
+    stagingRoot:String(r.staging_root),
+    filename:String(r.filename),
+    remotePath:String(r.remote_path??''),
+    sizeBytes:Number(r.size_bytes),
+    sha256:String(r.sha256),
+    status:String(r.status),
+    ttlHours:r.ttl_expires_at?Math.max(0,Math.ceil((Number(r.ttl_expires_at)-now)/3_600_000)):null,
+    locked:Boolean(r.task_id&&r.task_status&&!['completed','cancelled','failed'].includes(r.task_status)),
+    updatedAt:Number(r.updated_at),
+   }))
+  })
+  return {items}
+ }
+ cleanupExpiredStagedArtifacts(input:unknown){
+  const q=fields(input,'sessionId');id(q.sessionId)
+  const now=Date.now()
+  const removed=this.ctx.cluskitDb.writeTx(tx=>{
+   const res=tx.prepare(`UPDATE mcp_staged_artifacts SET status='cleaned', updated_at=?
+    WHERE status IN ('ready','dedup_hit','failed','cancelled') AND (ttl_expires_at IS NULL OR ttl_expires_at<=?)`).run(now,now)
+   return Number(res.changes??0)
+  })
+  return {ok:true,removed}
+ }
+ confirmStageArtifact(input:unknown){
+  const q=fields(input,'sessionId','stageId'),sessionId=id(q.sessionId),stageId=id(q.stageId)
+  const now=Date.now()
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   const row=tx.prepare('SELECT * FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId) as Record<string,unknown>|undefined
+   if(!row)return fail('stage_not_found')
+   tx.prepare("UPDATE mcp_staged_artifacts SET status='staging', updated_at=? WHERE stage_id=?").run(now,stageId)
+   tx.prepare(`INSERT INTO assistant_file_milestones
+    (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
+    VALUES(?,?,?,?,?,'stage','authorized','已确认',?,?,?)`).run(
+    'ms_'+crypto.randomUUID(),sessionId,row.task_id?String(row.task_id):null,row.artifact_id?String(row.artifact_id):null,stageId,
+    `投递授权：已确认投递 ${String(row.filename)} 至 ${String(row.connection_id)}`,
+    JSON.stringify({sha256:row.sha256,sizeBytes:row.size_bytes,stagingRoot:row.staging_root}),now,
+   )
+   return {ok:true,stageId,status:'staging'}
+  })
+ }
+ cancelStageArtifact(input:unknown){
+  const q=fields(input,'sessionId','stageId'),sessionId=id(q.sessionId),stageId=id(q.stageId)
+  const now=Date.now()
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   const row=tx.prepare('SELECT * FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId) as Record<string,unknown>|undefined
+   if(!row)return fail('stage_not_found')
+   tx.prepare("UPDATE mcp_staged_artifacts SET status='cancelled', updated_at=? WHERE stage_id=?").run(now,stageId)
+   tx.prepare(`INSERT INTO assistant_file_milestones
+    (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
+    VALUES(?,?,?,?,?,'stage','cancelled','已取消',?,?,?)`).run(
+    'ms_'+crypto.randomUUID(),sessionId,row.task_id?String(row.task_id):null,row.artifact_id?String(row.artifact_id):null,stageId,
+    `投递取消：${String(row.filename)}`,
+    JSON.stringify({stageId}),now,
+   )
+   return {ok:true,stageId,status:'cancelled'}
+  })
+ }
+ changeStageDirAndRetry(input:unknown){
+  const q=fields(input,'sessionId','stageId','stagingRoot'),stageId=id(q.stageId),stagingRoot=text(q.stagingRoot,240)
+  id(q.sessionId)
+  if(!stagingRoot.startsWith('/')||stagingRoot.includes('..')||/[\u0000-\u001f]/.test(stagingRoot))return fail('invalid_staging_root')
+  const now=Date.now()
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   const row=tx.prepare('SELECT stage_id FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId)
+   if(!row)return fail('stage_not_found')
+   tx.prepare("UPDATE mcp_staged_artifacts SET staging_root=?, status='pending_confirm', error_code=NULL, error_detail=NULL, updated_at=? WHERE stage_id=?").run(stagingRoot,now,stageId)
+   return {ok:true,stageId,stagingRoot,status:'pending_confirm'}
+  })
+ }
+ private credVault():CredentialVault{
+  const shared=this.ctx.get('opsMcp')?.credentialVault
+  if(shared)return shared
+  if(!this.#fallbackVault)this.#fallbackVault=new CredentialVault(this.ctx.cluskitDb,resolveDshHome())
+  return this.#fallbackVault
+ }
+ private readLocalSshPublicKey():string|null{
+  const sshDir=join(homedir(),'.ssh')
+  for(const name of ['id_ed25519.pub','id_ecdsa.pub','id_rsa.pub']){
+   const p=join(sshDir,name)
+   if(existsSync(p)){
+    try{const k=readFileSync(p,'utf8').trim();if(k)return k}catch{}
+   }
+  }
+  return null
+ }
+ private resolveSampleHostForCred(credId:string,explicitRefs?:readonly string[]):{host:string;refs:string[]}{
+  const meta=this.credVault().get(credId)
+  const rawRefs=explicitRefs?.length?[...explicitRefs]:(meta?.scope.refs??[])
+  if(!rawRefs.length)return {host:'',refs:[]}
+  const resolved=this.ctx.cluskitDb.readTx(tx=>{
+   const hasAssets=tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ops_assets'").get()
+   if(!hasAssets)return rawRefs.filter(r=>/^(\d{1,3}\.){3}\d{1,3}$|^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(r)&&!r.includes(':'))
+   const hasAddrs=tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='asset_addresses'").get()
+   const out:string[]=[]
+   for(const ref of rawRefs){
+    if(hasAddrs){
+     const row=tx.prepare("SELECT address FROM asset_addresses WHERE object_ref=? AND channel='inband_ssh' LIMIT 1").get(ref) as {address?:string}|undefined
+     if(row?.address){out.push(String(row.address));continue}
+    }
+    const asset=tx.prepare('SELECT display_name FROM ops_assets WHERE object_ref=? LIMIT 1').get(ref) as {display_name?:string}|undefined
+    if(asset?.display_name&&!String(asset.display_name).includes(':')){out.push(String(asset.display_name));continue}
+    if(/^(\d{1,3}\.){3}\d{1,3}$/.test(ref))out.push(ref)
+   }
+   return out
+  })
+  return {host:resolved[0]??'',refs:resolved}
+ }
+ private async tryDistributeSshKey(credId:string,username:string,password:string,passphrase:string|undefined,refs:readonly string[]):Promise<{attempted:number;succeeded:number;failed:string[]}>{
+  const pubKey=this.readLocalSshPublicKey()
+  if(!pubKey)return {attempted:0,succeeded:0,failed:['local_public_key_not_found']}
+  const {refs:hosts}=this.resolveSampleHostForCred(credId,refs)
+  if(!hosts.length)return {attempted:0,succeeded:0,failed:['no_target_hosts']}
+  let succeeded=0
+  const failed:string[]=[]
+  for(const host of hosts){
+   const r=await distributeSshPublicKey({host,username,password,...(passphrase?{passphrase}:{}),publicKey:pubKey})
+   if(r.ok)succeeded+=1
+   else failed.push(`${host}:${r.error??'failed'}`)
+  }
+  if(succeeded===hosts.length&&hosts.length>0){
+   const meta=this.credVault().get(credId)
+   if(meta)this.credVault().save({credId,name:meta.name,channel:'inband_ssh',authType:'keyless',username:meta.username,scope:meta.scope})
+  }
+  return {attempted:hosts.length,succeeded,failed}
+ }
+ listCredentials(input:unknown){
+  const q=fields(input,'channel')
+  const channel=q.channel==='inband_ssh'||q.channel==='outband_bmc'?q.channel as CredentialChannel:undefined
+  return {items:this.credVault().list(channel)}
+ }
+ async saveCredential(input:unknown){
+  const q=fields(input,'credId','name','channel','authType','username','secret','passphrase','scope','distributeSshKey')
+  const channel=q.channel==='outband_bmc'?'outband_bmc':'inband_ssh' as CredentialChannel
+  const authType=(q.authType==='private_key'||q.authType==='keyless'?q.authType:'password') as CredentialAuthType
+  const rawScope=isRecordValue(q.scope)?q.scope:{}
+  const kind=(rawScope.kind==='pod'||rawScope.kind==='rack'||rawScope.kind==='nodeset'?rawScope.kind:'cluster') as CredentialScope['kind']
+  const refs=Array.isArray(rawScope.refs)?rawScope.refs.map(String).filter(Boolean):[]
+  const scope:CredentialScope={kind,refs,...(typeof rawScope.label==='string'?{label:rawScope.label}:{})}
+  const secret=typeof q.secret==='string'&&q.secret?q.secret:undefined
+  const passphrase=typeof q.passphrase==='string'&&q.passphrase?q.passphrase:undefined
+  let saved=this.credVault().save({
+   ...(typeof q.credId==='string'&&q.credId?{credId:id(q.credId)}:{}),
+   name:text(q.name,120),
+   channel,
+   authType,
+   username:text(q.username,120),
+   ...(secret?{secret}:{}),
+   ...(passphrase?{passphrase}:{}),
+   scope,
+  })
+  let distributed:{attempted:number;succeeded:number;failed:string[]}|undefined
+  if(q.distributeSshKey===true&&channel==='inband_ssh'&&authType==='password'&&secret){
+   distributed=await this.tryDistributeSshKey(saved.credId,saved.username,secret,passphrase,refs)
+   saved=this.credVault().get(saved.credId)??saved
+  }
+  return {ok:true,item:saved,...(distributed?{distributed}:{})}
+ }
+ deleteCredential(input:unknown){
+  const q=fields(input,'credId')
+  return {ok:this.credVault().remove(id(q.credId))}
+ }
+ async recoverCredential(input:unknown){
+  const q=fields(input,'credId','secret')
+  const credId=id(q.credId),secret=typeof q.secret==='string'?q.secret:''
+  if(!secret)return fail('credential_unavailable')
+  const meta=this.credVault().get(credId)
+  if(!meta)return fail('credential_unavailable')
+  const {host}=this.resolveSampleHostForCred(credId)
+  return this.credVault().recoverCredential(credId,secret,async()=>{
+   if(meta.channel==='inband_ssh'&&host){
+    return verifySshCredential({host,username:meta.username,password:secret})
+   }
+   return false
+  })
+ }
+ bindAssetCredential(input:unknown){
+  const q=fields(input,'objectRef','channel','credId')
+  const channel=q.channel==='outband_bmc'?'outband_bmc':'inband_ssh' as CredentialChannel
+  this.credVault().bindAsset(id(q.objectRef),channel,id(q.credId))
+  return {ok:true}
+ }
+ batchBindAssetCredentials(input:unknown){
+  const q=fields(input,'objectRefs','channel','credId')
+  if(!Array.isArray(q.objectRefs))return fail('invalid_ops_ui_request')
+  const channel=q.channel==='outband_bmc'?'outband_bmc':'inband_ssh' as CredentialChannel
+  const count=this.credVault().batchBindAssets(q.objectRefs.map(id),channel,id(q.credId))
+  return {ok:true,count}
+ }
+ resolveAssetAuth(input:unknown){
+  const q=fields(input,'objectRef')
+  const objectRef=id(q.objectRef),vault=this.credVault()
+  return {
+   inband:vault.resolveForAsset(objectRef,'inband_ssh'),
+   outband:vault.resolveForAsset(objectRef,'outband_bmc'),
+  }
+ }
+ /** Dedicated secure RPC (SVG 33): bypasses chat transcript & answerRuntimeQuestion completely. */
+ async submitCredential(input:unknown){
+  const q=fields(input,'cardId','taskId','channel','mode','credId','username','secret','passphrase','scopeKind','targetRefs','distributeSshKey')
+  const channel=q.channel==='outband_bmc'?'outband_bmc':'inband_ssh' as CredentialChannel
+  const mode=q.mode==='once'||q.mode==='bind'||q.mode==='reuse'||q.mode==='recover'?q.mode:fail('invalid_ops_ui_request')
+  const targetRefs=Array.isArray(q.targetRefs)?q.targetRefs.map(id):[]
+  const vault=this.credVault()
+  if(mode==='once'){
+   const secret=typeof q.secret==='string'?q.secret:''
+   if(!secret)return fail('credential_unavailable')
+   const taskId=id(q.taskId)
+   const slotId=vault.storeOnceSecret({
+    taskId,channel,username:typeof q.username==='string'?q.username:'root',secret,
+    ...(typeof q.passphrase==='string'&&q.passphrase?{passphrase:q.passphrase}:{}),targetRefs,
+   })
+   try{this.owner().workers.wake()}catch{}
+   return {ok:true,handle:slotId,persisted:false}
+  }
+  if(mode==='reuse'){
+   const credId=id(q.credId)
+   const meta=vault.get(credId)
+   if(!meta||meta.channel!==channel||meta.status!=='ok')return fail('credential_unavailable')
+   for(const ref of targetRefs)vault.bindAsset(ref,channel,credId)
+   try{this.owner().workers.wake()}catch{}
+   return {ok:true,handle:credId,persisted:true}
+  }
+  if(mode==='recover'){
+   const credId=id(q.credId),secret=typeof q.secret==='string'?q.secret:''
+   if(!secret)return fail('credential_unavailable')
+   const meta=vault.get(credId)
+   if(!meta)return fail('credential_unavailable')
+   const {host}=this.resolveSampleHostForCred(credId,targetRefs)
+   const rec=await vault.recoverCredential(credId,secret,async()=>{
+    if(meta.channel==='inband_ssh'&&host)return verifySshCredential({host,username:meta.username,password:secret})
+    return false
+   })
+   if(rec.ok)try{this.owner().workers.wake()}catch{}
+   return {ok:rec.ok,handle:credId,resumedSchedules:rec.resumedSchedules}
+  }
+  const secret=typeof q.secret==='string'?q.secret:''
+  if(!secret)return fail('credential_unavailable')
+  const passphrase=typeof q.passphrase==='string'&&q.passphrase?q.passphrase:undefined
+  const scopeKind=(q.scopeKind==='node'?'nodeset':q.scopeKind==='rack'||q.scopeKind==='pod'||q.scopeKind==='cluster'?q.scopeKind:'nodeset') as CredentialScope['kind']
+  const username=typeof q.username==='string'&&q.username?q.username:(channel==='outband_bmc'?'admin':'root')
+  const saved=vault.save({
+   name:`运行补录 · ${channel==='outband_bmc'?'带外 BMC':'带内 SSH'}`,
+   channel,
+   authType:'password',
+   username,
+   secret,
+   ...(passphrase?{passphrase}:{}),
+   scope:{kind:scopeKind,refs:targetRefs,label:targetRefs.join(', ')},
+  })
+  for(const ref of targetRefs)vault.bindAsset(ref,channel,saved.credId)
+  let distributed:{attempted:number;succeeded:number;failed:string[]}|undefined
+  if(q.distributeSshKey===true&&channel==='inband_ssh'){
+   distributed=await this.tryDistributeSshKey(saved.credId,username,secret,passphrase,targetRefs)
+  }
+  try{this.owner().workers.wake()}catch{}
+  return {ok:true,handle:saved.credId,persisted:true,...(distributed?{distributed}:{})}
+ }
+ private scheduleStore():DualModeScheduleStore{
+  return new DualModeScheduleStore(this.ctx.cluskitDb)
+ }
+ private scheduleRunner():DualModeScheduleRunner{
+  const shared=(this.ctx.cluskitUi as {scheduleRunner?:DualModeScheduleRunner}).scheduleRunner
+  if(shared)return shared
+  return new DualModeScheduleRunner({
+   db:this.ctx.cluskitDb,
+   store:this.scheduleStore(),
+   isQuarantined:()=>this.ctx.cluskitDb.getRuntimeState().recovery_quarantine!==0,
+  })
+ }
+ listDualModeSchedules(){
+  return {items:this.scheduleStore().list()}
+ }
+ saveDualModeSchedule(input:unknown){
+  if(!isRecordValue(input))return fail('invalid_ops_ui_request')
+  const saved=this.scheduleStore().save(input as unknown as SaveDualModeScheduleInput)
+  return {ok:true,item:saved}
+ }
+ setDualModeScheduleEnabled(input:unknown){
+  const q=fields(input,'scheduleId','enabled')
+  const item=this.scheduleStore().setEnabled(id(q.scheduleId),Boolean(q.enabled))
+  if(!item)return fail('schedule_not_found')
+  return {ok:true,item}
+ }
+ deleteDualModeSchedule(input:unknown){
+  const q=fields(input,'scheduleId')
+  return {ok:this.scheduleStore().remove(id(q.scheduleId))}
+ }
+ async dryRunDualModeSchedule(input:unknown){
+  const q=fields(input,'scheduleId'),scheduleId=id(q.scheduleId)
+  return this.scheduleRunner().executeOnce(scheduleId,{dryRun:true})
+ }
+ solidifyDualModeSchedule(input:unknown){
+  const q=fields(input,'scheduleId','toolConnectionId','toolName','toolArgs','frozenToolDigest','resultMapping')
+  const item=this.scheduleStore().solidifyToDeterministic(id(q.scheduleId),{
+   toolConnectionId:id(q.toolConnectionId),
+   toolName:id(q.toolName),
+   toolArgs:isRecordValue(q.toolArgs)?q.toolArgs:{},
+   frozenToolDigest:id(q.frozenToolDigest),
+   resultMapping:(isRecordValue(q.resultMapping)?q.resultMapping:{strategy:'raw'}) as never,
+  })
+  return {ok:true,item}
+ }
+ fallbackDualModeSchedule(input:unknown){
+  const q=fields(input,'scheduleId')
+  const item=this.scheduleStore().fallbackToAi(id(q.scheduleId))
+  return {ok:true,item}
+ }
 }
 export async function apply(ctx:Context){
  // Metadata-only synchronous classifier for third-party MCP sync. It uses no tools and
@@ -1044,7 +1415,29 @@ export async function apply(ctx:Context){
  if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx,cards)
  const host=installOpsUiHost(ctx,cards?{onDisplayBound:sessionId=>cards.rebuild(sessionId)}:{})
  installDesktopLifecycle(ctx,host)
- ctx.provide('cluskitUi',{...host,relay:installAiRelay(ctx),actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx,sensing),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology),permission,sensing})
+ const scheduleStore=new DualModeScheduleStore(ctx.cluskitDb)
+ const scheduleRunner=new DualModeScheduleRunner({
+  db:ctx.cluskitDb,
+  store:scheduleStore,
+  isQuarantined:()=>ctx.cluskitDb.getRuntimeState().recovery_quarantine!==0,
+  isConnectionHealthy:connId=>{
+   try{
+    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT enabled,handshake_state FROM mcp_connections WHERE id=?').get(connId) as {enabled?:number;handshake_state?:string}|undefined)
+    return !!row&&row.enabled===1&&row.handshake_state==='healthy'
+   }catch{return false}
+  },
+  getToolDigest:(connId,toolName)=>{
+   try{
+    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connId,toolName) as {definition_digest?:string}|undefined)
+    return row?.definition_digest
+   }catch{return undefined}
+  },
+ })
+ if(ctx.cluskitDb.controlPlane?.role!=='ui'){
+  const handle=scheduleRunner.start(5000)
+  ctx.effect(()=>()=>handle.close(),'Cluskit: close dual-mode schedule runner')
+ }
+ ctx.provide('cluskitUi',{...host,scheduleRunner,relay:installAiRelay(ctx),actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx,sensing),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology),permission,sensing})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,

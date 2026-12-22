@@ -14,7 +14,7 @@ import {TaskControl,type Intent} from './control.ts'
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface AssistantAdmission {
  sessionId:string;clientMessageId:string;content:string;taskId?:string;replyTo?:AssistantQuote;referenceTaskId?:string;threadKey?:string;
- expectedRevision?:number;expectedControlRevision?:number;materialIds?:readonly string[]
+ expectedRevision?:number;expectedControlRevision?:number;materialIds?:readonly string[];artifactIds?:readonly string[]
 }
 export type AdmissionState='pending_route'|'assigned'|'readonly'
 export interface AdmissionReceipt {admissionId:string;triggerId:string;inputId:string;state:AdmissionState;taskId?:string;duplicate:boolean}
@@ -236,10 +236,13 @@ export class AssistantInbox {
   const ids=q.materialIds??[]
   if(!Array.isArray(ids)||ids.length>4||new Set(ids).size!==ids.length)throw Error('invalid_assistant_input')
   ids.forEach(requireKey)
+  const artifactIds=q.artifactIds??[]
+  if(!Array.isArray(artifactIds)||artifactIds.length>8||new Set(artifactIds).size!==artifactIds.length)throw Error('invalid_assistant_input')
+  artifactIds.forEach(requireKey)
   if(q.taskId===undefined&&(q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))throw Error('invalid_assistant_input')
   if(q.referenceTaskId!==undefined){requireKey(q.referenceTaskId);if(q.taskId!==undefined)throw Error('invalid_assistant_input')}
   if(q.threadKey!==undefined){requireKey(q.threadKey);if(q.taskId!==undefined||q.referenceTaskId!==undefined||q.threadKey.length>128)throw Error('invalid_assistant_input')}
-  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.replyTo?{replyTo:q.replyTo}:{},...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.threadKey?{threadKey:q.threadKey}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
+  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.replyTo?{replyTo:q.replyTo}:{},...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.threadKey?{threadKey:q.threadKey}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids,...(artifactIds.length?{artifactIds}:{})})
   const hash=digest(canonical),now=this.now()
   const result=this.db.writeTx(d=>{
    session(d,q.sessionId)

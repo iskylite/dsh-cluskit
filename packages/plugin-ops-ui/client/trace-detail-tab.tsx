@@ -333,12 +333,13 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
 
   <EventSummary hideHeader item={showEvidence?{...active,details:Array.isArray((active as {details?:unknown}).details)?((active as {details:Array<{label:string;value:string}>}).details).filter(d=>!/^(脱敏入参|脱敏入参摘要|入参摘要|stderr)$/iu.test(String(d.label??'').trim())):(active as {details?:unknown}).details} as AssistantActivityEvent:active}/>
 
-  {active.taskId&&<section className="cluskit-dock-box">
+  {(active.taskId||active.module==='file'||active.module==='parse'||active.module==='stage')&&<section className="cluskit-dock-box">
    <header><h3>上下游关联跳转</h3></header>
    <div className="cluskit-dock-actions">
-    <Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-matter-detail',active.taskId!)}>打开所属「任务详情」Tab ›</Button>
-    <Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-worker-projection',active.taskId!)}>打开 Worker 实时投影 ›</Button>
-    {onLocateTrajectory&&<Button size="sm" variant="outline" onClick={()=>onLocateTrajectory(active.taskId!,active.id)}>在轨迹中定位</Button>}
+    {active.taskId&&<Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-matter-detail',active.taskId!)}>打开任务详情 ›</Button>}
+    {active.taskId&&<Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-worker-projection',active.taskId!)}>打开 Worker 实时投影 ›</Button>}
+    {(active.module==='file'||active.module==='parse'||active.module==='stage')&&<Button size="sm" variant="outline" onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId,kind:'cluskit-files'},cancelable:true}))}>定位到文件管理 ›</Button>}
+    {active.taskId&&onLocateTrajectory&&<Button size="sm" variant="outline" onClick={()=>onLocateTrajectory(active.taskId!,active.id)}>在轨迹中定位</Button>}
    </div>
   </section>}
  </div>

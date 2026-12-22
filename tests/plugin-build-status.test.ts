@@ -39,7 +39,7 @@ it('keeps the initial Cluskit build across same-version replacements and hot rel
 
 it('accepts DSH 0.3.0-rc.* and 0.3.x in engines.dsh compatibility check',async()=>{
  const evaluatePluginCompatibility=await loadEvaluatePluginCompatibility()
- const pkg={name:'dsh-cluskit',version:'0.0.7',engines:{dsh:'^0.3.0-rc.1'}}
+ const pkg={name:'dsh-cluskit',version:'0.0.8',engines:{dsh:'^0.3.0-rc.1'}}
  for(const ver of ['0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3','0.3.0','0.3.1']){
   expect(evaluatePluginCompatibility(pkg,{},ver)).toBeUndefined()
  }

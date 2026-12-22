@@ -849,6 +849,27 @@ export function activityFacts(tx:Tx,assistantId:string){
    ]
    event('50'+r.error_id,r.created_at,'mcp','failed','MCP 域识别未完成','工具已安全同步；AI 仅做元数据分类，失败不回滚目录。',{source:'system'},undefined,details)
   }
+  const hasFileMilestones=!!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_file_milestones'").get()
+  if(hasFileMilestones){
+   for(const r of tx.prepare(`SELECT m.* FROM assistant_file_milestones m JOIN assistant_session_members sm ON sm.session_id=m.session_id WHERE sm.assistant_id=? ORDER BY m.created_at DESC LIMIT 200`).all(assistantId)){
+    const link:Link={source:r.task_id?'user':'system',...(typeof r.task_id==='string'&&r.task_id?task(r.task_id):{})}
+    const mod:ActivityModule=r.module==='parse'?'parse':r.module==='stage'?'stage':'file'
+    const kind=String(r.kind)
+    const status:ActivityStatus=kind==='failed'?'failed':kind==='cancelled'?'cancelled':kind==='authorized'?'accepted':kind==='registered'?'registered':'verified'
+    let metrics:Record<string,unknown>|undefined
+    try{if(typeof r.metrics_json==='string')metrics=JSON.parse(r.metrics_json) as Record<string,unknown>}catch{}
+    const details:AssistantActivityDetail[]=[
+     {label:'里程碑',value:kind},
+     ...(typeof r.artifact_id==='string'&&r.artifact_id?[{label:'本地制品',value:r.artifact_id}]:[]),
+     ...(typeof r.stage_id==='string'&&r.stage_id?[{label:'投递编号',value:r.stage_id}]:[]),
+     ...(metrics?.sha256?[{label:'完整性校验',value:String(metrics.sha256).slice(0,24)}]:[]),
+     ...(metrics?.sizeBytes!==undefined?[{label:'文件大小',value:String(metrics.sizeBytes)+' B'}]:[]),
+     ...(metrics?.remotePath?[{label:'远端路径',value:String(metrics.remotePath)}]:[]),
+     ...(metrics?.requiredBytes!==undefined&&metrics?.freeBytesBefore!==undefined?[{label:'空间预检',value:`余 ${String(metrics.freeBytesBefore)} ≥ 需 ${String(metrics.requiredBytes)}`}]:[]),
+    ]
+    event('54'+String(r.milestone_id),r.created_at,mod,status,String(r.status)+' · '+kind,String(r.summary),link,undefined,details)
+   }
+  }
  // In-place task reassignments or title changes can change the result of
  // an existing filter without a new projection. Never cache plaintext.
  const assignmentStamp=digest(options.tasks,Array.from(inputs,([id,v])=>[id,v.taskId]))

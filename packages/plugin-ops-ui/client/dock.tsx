@@ -18,6 +18,7 @@ import {DockTraceDetailPage} from './trace-detail-tab.tsx'
 import {DockResourceLedgerPage,type LedgerFocusRequest} from './resource-ledger-tab.tsx'
 import {DockWorkerProjectionPage} from './worker-projection-tab.tsx'
 import {DockSkillEvalPage} from './skill-eval-tab.tsx'
+import {DockFilesStagingPage} from './files-staging-tab.tsx'
 import {referenceTask} from './assistant-composer.tsx'
 import {canFollow,createFollowups,followupKey,type FollowupCall} from './dock-followup.tsx'
 import {useDockFocus} from './card-review-pane.tsx'
@@ -49,6 +50,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   'cluskit-resource-ledger':DockNavigation
   'cluskit-worker-projection':DockNavigation
   'cluskit-skill-eval':DockNavigation
+  'cluskit-files':DockNavigation
  }
 }
 const detailEvent='cluskit-ui:task-detail', openEvent='cluskit-ui:dock-open'
@@ -171,7 +173,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  const bridge=(event:Event)=>{
   if(!(event instanceof CustomEvent))return
   const session=store.snapshot().current
-  if(event.type===openEvent&&session&&identity()&&['cluskit-resource-ledger','cluskit-worker-projection','cluskit-skill-eval'].includes(event.detail?.kind)&&!event.detail?.taskId){
+  if(event.type===openEvent&&session&&identity()&&['cluskit-resource-ledger','cluskit-worker-projection','cluskit-skill-eval','cluskit-files'].includes(event.detail?.kind)&&!event.detail?.taskId){
    if(event.detail.kind==='cluskit-resource-ledger'&&typeof event.detail?.objectRef==='string'&&event.detail.objectRef.trim()){
     publishLedgerFocus({objectRef:event.detail.objectRef})
    }
@@ -261,6 +263,12 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
      <DockResourceLedgerPage b={{call,signal:tab.signal,sessionId:session}} focusRequest={focusRequest} navigate={(taskId,page)=>open({sessionId:session,taskId},page)}/>
     </section>
    }
+   if(kind==='cluskit-files'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
+    if(!tab.visible||tab.signal.aborted)return null
+    return <section ref={panel} tabIndex={-1} aria-label="文件与暂存" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
+     <DockFilesStagingPage sessionId={session} call={call as never} onOpenTask={taskId=>open({sessionId:session,taskId},'cluskit-matter-detail')}/>
+    </section>
+   }
    if(kind==='cluskit-skill-eval'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     if(!tab.visible||tab.signal.aborted)return null
     return <section ref={panel} tabIndex={-1} aria-label="Skill 评测" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
@@ -335,7 +343,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    // An unlinked record opens the event pane, not a task detail. The label is
    // presentation only and still follows the resolved navigation token.
    const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
-   const isGlobalTab=kind==='cluskit-resource-ledger'||kind==='cluskit-skill-eval'
+   const isGlobalTab=kind==='cluskit-resource-ledger'||kind==='cluskit-skill-eval'||kind==='cluskit-files'
    const title=kind==='cluskit-trace-detail'?'步骤详情':event?'步骤详情':allTabTitles[kind]
    const shortId=isGlobalTab?'':(taskItem?.code??(target?.taskId?target.taskId.slice(-6):''))
    const compactPrefix=kind==='cluskit-matter-detail'?'任务':kind==='cluskit-trace-detail'?'步骤':kind==='cluskit-worker-projection'?'投影':title

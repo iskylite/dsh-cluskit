@@ -2,10 +2,66 @@ import {createContext,useContext,useCallback,useEffect,useMemo,useRef,useState,u
 import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import {Button,IconChecklistOutlineRegular,IconCloseOutlineRegular,IconDatabaseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
-import {assistantOnly,taskLabel,taskName,type AssistantStore} from './model.ts'
+import {assistantOnly,taskLabel,taskName,UiCallError,type AssistantStore} from './model.ts'
 import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type NativeAdmissionReceipt} from './native-assistant-submit.ts'
 import {AssistantPermissionPicker} from './permission-picker.tsx'
+import {findOpsError,formatOpsError,lookupOpsError} from '../../plugin-ops-store/src/error-catalog.ts'
 import type {ReplyToTarget} from '../src/cluster-scope.ts'
+
+export const COMPOSER_MAX_FILE_BYTES=10*1024*1024*1024 // 10 GiB hard cap for native artifacts
+const INVALID_FILENAME_RE=/[\u0000-\u001f\u007f\\/]|^\.\.?$/u
+const PLAINTEXT_SECRET_RE=/(?:-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:\bpassword|\bpasswd|\bpwd|密码|口令)\s*[:=：]\s*\S{4,})/iu
+
+/** Guard against users accidentally pasting plaintext passwords/private keys into chat. */
+export function detectPlaintextSecretInDraft(text:string):boolean{
+ return PLAINTEXT_SECRET_RE.test(text)
+}
+
+export type RejectedDraftFile={id:string;name:string;size:number;code:string;message:string}
+
+export function validateComposerFiles(
+ files:readonly File[],
+ existing:readonly {name:string;size:number}[]=[],
+):{accepted:File[];rejected:RejectedDraftFile[]}{
+ const accepted:File[]=[]
+ const rejected:RejectedDraftFile[]=[]
+ const seen=new Set(existing.map(f=>`${f.name}\0${f.size}`))
+ for(let i=0;i<files.length;i++){
+  const file=files[i]!
+  const name=file.name??''
+  if(!name||INVALID_FILENAME_RE.test(name)||name.includes('..')&&name.includes('/')){
+   rejected.push({id:`rej-${Date.now()}-${i}-${name}`,name:name||'(未命名文件)',size:file.size,code:'assistant_attachment_invalid_path',message:'文件名或路径非法，请移除或替换为合规文件'})
+   continue
+  }
+  if(file.size>COMPOSER_MAX_FILE_BYTES){
+   rejected.push({id:`rej-${Date.now()}-${i}-${name}`,name,size:file.size,code:'assistant_attachment_too_large',message:'超出单文件 10 GB 上限（选文件即拦截） · 请移除或替换为合规文件'})
+   continue
+  }
+  const key=`${name}\0${file.size}`
+  if(seen.has(key)){
+   rejected.push({id:`rej-${Date.now()}-${i}-${name}`,name,size:file.size,code:'assistant_attachment_duplicate',message:'已存在同名同大小文件 · 请移除重复项或替换'})
+   continue
+  }
+  seen.add(key)
+  accepted.push(file)
+ }
+ return {accepted,rejected}
+}
+
+export function describeComposerSubmitError(error:unknown,ctx:{hasTarget:boolean;hasAttachments:boolean}):string{
+ const rawCode=error instanceof UiCallError?error.code
+  :error&&typeof error==='object'&&'code' in error&&typeof (error as {code:unknown}).code==='string'?(error as {code:string}).code
+  :undefined
+ if(rawCode&&lookupOpsError(rawCode))return formatOpsError(rawCode)
+ const msg=error instanceof Error?error.message:typeof error==='string'?error:''
+ const matched=msg?findOpsError(msg):undefined
+ if(matched)return formatOpsError(matched)
+ if(msg&&/^[\u4e00-\u9fa5]/.test(msg.trim()))return msg.trim()
+ if(msg&&/assistant_attachment_unsupported|unsupported/i.test(msg))return formatOpsError('assistant_attachment_unsupported')
+ if(ctx.hasTarget)return '未能确认受理，请核对任务状态后重试。'
+ if(ctx.hasAttachments)return '未能确认受理，请检查附件格式或大小后重试。'
+ return '未能确认受理，请检查连接后重试。'
+}
 
 type LocalNotice={level:'info'|'error';text:string;seq:number}
 
@@ -170,6 +226,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const [quote,setQuote]=useState<ReplyToTarget|undefined>(undefined)
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState<LocalNotice|null>(null)
+  const [rejectedFiles,setRejectedFiles]=useState<RejectedDraftFile[]>([])
+  const stagedMetaRef=useRef(new Map<string,{name:string;size:number}>())
   const containerRef=useRef<HTMLDivElement|null>(null)
   const noticeSeq=useRef(0)
   const pending=useRef<AbortController|null>(null)
@@ -204,7 +262,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
     resolveMaterials:async(ids,signal,key)=>{
      const {attachments}=await conversation.serializeDraftAttachments(ids as readonly DraftAttachmentId[])
      signal.throwIfAborted()
-     return (await call<{materialIds:string[]}>('admitAssistantAttachments',{sessionId,requestKey:key+':materials',attachments},signal)).materialIds
+     return call<{materialIds:string[];artifactIds?:string[]}>('admitAssistantAttachments',{sessionId,requestKey:key+':materials',attachments},signal)
     },
     releaseAttachments:ids=>{for(const id of ids)conversation.releaseDraftAttachment(id as DraftAttachmentId)},
     accepted:receipt=>{
@@ -280,6 +338,10 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
     if(attachmentIds.length>0)showNotice('error','请先输入消息内容。')
     return
    }
+   if(detectPlaintextSecretInDraft(text)){
+    showNotice('error',formatOpsError('credential_plaintext_in_chat'))
+    return
+   }
    // 自动材料注入：@任务 + 附件无需任何手工开关，直接按 taskId 归属为该任务的补充材料。
    // 下一次构造该任务 Worker 的 ContextManifest 时，经 already-admitted materialIds 注入。
    const autoTarget=(()=>{
@@ -294,14 +356,18 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    try{
     await submitSink(text,attachmentIds,attempt.signal,()=>{
      inputActions?.setDraft('')
-     for(const id of attachmentIds)inputActions?.removeAttachment(id)
+     for(const id of attachmentIds){
+      inputActions?.removeAttachment(id)
+      stagedMetaRef.current.delete(id)
+     }
+     setRejectedFiles([])
      setTarget(undefined)
      setQuote(undefined)
      if(currentQuote)window.dispatchEvent(new CustomEvent('cluskit-ui:quote-sent'))
     },currentQuote?{replyTo:currentQuote}:autoTarget)
-   }catch{
+   }catch(err){
     if(!attempt.signal.aborted){
-     showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
+     showNotice('error',describeComposerSubmitError(err,{hasTarget:Boolean(currentTarget),hasAttachments:attachmentIds.length>0}))
      store.refresh()
     }
    }finally{
@@ -315,32 +381,54 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const wrappedKeyboard=useMemo(()=>{
    const base=props.keyboard
    if(!base)return undefined
-   const proxy=Object.create(base) as typeof base
-   proxy.submit=(mode,source)=>{
-    if(liveRef.current.liveInput?.phase==='claimed'){
-     base.submit(mode,source)
-     return
-    }
-    void send()
-   }
-   return proxy
+   return new Proxy(base,{
+    get(target,prop){
+     if(prop==='submit'){
+      return (mode:Parameters<typeof base.submit>[0],source?:Parameters<typeof base.submit>[1])=>{
+       if(liveRef.current.liveInput?.phase==='claimed'){
+        target.submit(mode,source)
+        return
+       }
+       void send()
+      }
+     }
+     const value=Reflect.get(target,prop,target)
+     return typeof value==='function'?value.bind(target):value
+    },
+   })
   },[props.keyboard,send])
 
-  // Stage files directly as local drafts so both Desktop and Web flow through admitAssistantAttachments.
+  // Stage files directly as local drafts with static pre-validation (no upload progress bar before send).
   const wrappedAddFiles=useCallback((files:readonly File[])=>{
-   const {sessionId:sid,inputActions}=liveRef.current
+   const {sessionId:sid,inputActions,liveInput:currentInput}=liveRef.current
    if(!sid||!inputActions||!files.length)return null
+   const activeIds=new Set(currentInput?.attachmentIds??[])
+   for(const k of [...stagedMetaRef.current.keys()]){if(!activeIds.has(k as DraftAttachmentId))stagedMetaRef.current.delete(k)}
+   const {accepted,rejected}=validateComposerFiles(files,[...stagedMetaRef.current.values()])
+   if(rejected.length>0){
+    setRejectedFiles(prev=>[...prev,...rejected])
+    showNotice('error',`${rejected[0]!.name}：${rejected[0]!.message}`)
+   }
+   if(accepted.length===0){
+    return rejected[0]?.message??'文件未通过静态前置校验。'
+   }
    try{
-    const created=conversation.createDrafts(sid,[...files],false)
+    const created=conversation.createDrafts(sid,accepted,false)
     if(!inputActions.addAttachments(created.map(d=>d.id))){
      for(const d of created)conversation.releaseDraftAttachment(d.id)
      return '当前无法添加附件，请稍后重试。'
     }
+    created.forEach((d,idx)=>{
+     const f=accepted[idx]
+     if(f)stagedMetaRef.current.set(d.id,{name:f.name,size:f.size})
+    })
     return null
    }catch(e){
-    return e instanceof Error?e.message:'添加附件失败。'
+    const msg=describeComposerSubmitError(e,{hasTarget:false,hasAttachments:true})
+    showNotice('error',msg)
+    return msg
    }
-  },[])
+  },[showNotice])
 
   // Overlay our sending phase onto native InputState with referential stability
   // so useSyncExternalStore selectors that return the whole state never loop.
@@ -385,7 +473,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    return opts?.fallback??null
   },[props.renderSlotChain,forwarded])
 
-  const accessory=(target||quote)?<div className="cluskit-task-reference">
+  const accessory=(target||quote||rejectedFiles.length>0)?<div className="cluskit-task-reference">
+   {rejectedFiles.map(rej=><span key={rej.id} className="cluskit-task-pill cluskit-attachment-rejected" data-testid="cluskit-rejected-file" role="alert" style={{borderColor:'var(--dsh-danger,#d93025)',color:'var(--dsh-danger,#d93025)',background:'rgba(217,48,37,0.06)'}}>
+    <span>{rej.name} · {rej.message}</span>
+    <Button size="sm" className="cluskit-task-pill-close" aria-label={`移除 ${rej.name}`} onClick={()=>setRejectedFiles(prev=>prev.filter(x=>x.id!==rej.id))}>
+     <IconCloseOutlineRegular size={12}/>
+    </Button>
+   </span>)}
    {quote?<span className="cluskit-task-pill cluskit-quote-pill" data-testid="cluskit-quote-strip" data-quote-tier={quote.quoteTier}>
     <span>{quote.quoteTier===1?'答复待办问题':'引用回复'} · 「{quote.quoteExcerpt?.slice(0,48)??'助手消息'}」{quote.clusterScope?` [${quote.clusterScope}]`:''}</span>
     <span className="cluskit-quote-badge" data-tier={quote.quoteTier}>{quote.quoteTier===1?'直投该问题':'上下文锚点'}</span>

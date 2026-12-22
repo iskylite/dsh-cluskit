@@ -1,0 +1,731 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2160 1860" width="2160" height="1860">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="108%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <filter id="composerShadow" x="-4%" y="-8%" width="108%" height="124%">
+      <feDropShadow dx="0" dy="3" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <clipPath id="panelAClip">
+      <rect x="28" y="84" width="720" height="572" rx="14"/>
+    </clipPath>
+    <clipPath id="panelBClip">
+      <rect x="28" y="680" width="720" height="752" rx="14"/>
+    </clipPath>
+    <clipPath id="panelCClip">
+      <rect x="772" y="84" width="420" height="688" rx="14"/>
+    </clipPath>
+    <clipPath id="panelDClip">
+      <rect x="1216" y="84" width="916" height="688" rx="14"/>
+    </clipPath>
+    <clipPath id="panelEClip">
+      <rect x="772" y="796" width="1360" height="636" rx="14"/>
+    </clipPath>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="2160" height="1860" fill="#F8FAFC"/>
+
+  <!-- Page Header -->
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 30 文件选择校验、远端 MCP 投递进度、文件管理与轨迹留痕（纯 UI + 外置虚线标注版）</text>
+  <text x="28" y="61" class="sans" font-size="12" fill="#64748B">严格遵守 S1–S7 与 DSH 宿主边界：Composer 仅做选文件与静态校验（无上传进度）；发送后在 A2UI 卡片 / 右栏任务详情 / 文件管理 Tab 展示投递进度，并在「轨迹」完整留痕</text>
+
+  <!-- ==================== PANEL A: COMPOSER 附件待发态 & 前置校验（无上传进度） (x=28, y=84, w=720, h=572) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="84" width="720" height="572" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  </g>
+  <g clip-path="url(#panelAClip)">
+    <rect x="28" y="84" width="720" height="38" fill="#F8FAFC"/>
+    <line x1="28" y1="122" x2="748" y2="122" stroke="#E2E8F0"/>
+    <text x="46" y="108" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">A · Composer 附件待发态 &amp; 前置校验（回车发送前无上传进度）</text>
+    <rect x="614" y="93" width="116" height="20" rx="10" fill="#EEF4FF" stroke="#BFDBFE"/>
+    <text x="672" y="107" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">conversation.input</text>
+
+    <!-- Composer Card -->
+    <g filter="url(#composerShadow)">
+      <rect x="52" y="142" width="672" height="296" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+    </g>
+
+    <!-- Attachment Card 1: sn-ip.xlsx 待发送 (Row 1 Left) -->
+    <rect x="68" y="158" width="312" height="68" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="80" y="172" width="36" height="40" rx="7" fill="#DCFCE7" stroke="#86EFAC"/>
+    <rect x="89" y="182" width="18" height="20" rx="2" fill="none" stroke="#15803D" stroke-width="1.4"/>
+    <line x1="89" y1="189" x2="107" y2="189" stroke="#15803D" stroke-width="1.2"/>
+    <line x1="97" y1="182" x2="97" y2="202" stroke="#15803D" stroke-width="1.2"/>
+    <text x="126" y="182" class="sans" font-size="12" font-weight="600" fill="#0F1115">sn-ip.xlsx</text>
+    <text x="126" y="200" class="mono" font-size="10" fill="#64748B">XLSX · 2.0 MB</text>
+    <rect x="126" y="205" width="46" height="15" rx="7.5" fill="#F1F5F9"/>
+    <text x="149" y="216" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#475569">待发送</text>
+    <circle cx="360" cy="176" r="9.5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <path d="M356.8 172.8 L363.2 179.2 M363.2 172.8 L356.8 179.2" stroke="#64748B" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Attachment Card 2: bmc_v2.3.bin 待发送 (Row 1 Right) -->
+    <rect x="396" y="158" width="312" height="68" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="408" y="172" width="36" height="40" rx="7" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="426" y="196" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#1D4ED8">BIN</text>
+    <text x="454" y="182" class="sans" font-size="12" font-weight="600" fill="#0F1115">bmc_v2.3.bin</text>
+    <text x="454" y="200" class="mono" font-size="10" fill="#64748B">BIN · 128.4 MB</text>
+    <rect x="454" y="205" width="46" height="15" rx="7.5" fill="#EEF4FF"/>
+    <text x="477" y="216" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#1D4ED8">待发送</text>
+    <circle cx="688" cy="176" r="9.5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <path d="M684.8 172.8 L691.2 179.2 M691.2 172.8 L684.8 179.2" stroke="#64748B" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Attachment Card 3: huge-image.iso 静态前置校验失败 (Row 2 Left, NO retry button) -->
+    <rect x="68" y="238" width="312" height="68" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <rect x="80" y="252" width="36" height="40" rx="7" fill="#FEE2E2" stroke="#FCA5A5"/>
+    <text x="98" y="276" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#DC2626">ISO</text>
+    <text x="126" y="262" class="sans" font-size="12" font-weight="600" fill="#0F1115">huge-image.iso</text>
+    <text x="126" y="280" class="sans" font-size="10" font-weight="600" fill="#DC2626">超出单文件 10 GB 上限（选文件即拦截）</text>
+    <text x="126" y="297" class="sans" font-size="9.5" fill="#991B1B">请移除或替换为合规文件</text>
+    <circle cx="360" cy="256" r="9.5" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <path d="M356.8 252.8 L363.2 259.2 M363.2 252.8 L356.8 259.2" stroke="#DC2626" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Attachment Card 4: nhc-err.log 纯文本材料 (Row 2 Right) -->
+    <rect x="396" y="238" width="312" height="68" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="408" y="252" width="36" height="40" rx="7" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="426" y="276" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#475569">LOG</text>
+    <text x="454" y="262" class="sans" font-size="12" font-weight="600" fill="#0F1115">nhc-err.log</text>
+    <text x="454" y="280" class="mono" font-size="10" fill="#64748B">LOG · 42 KB</text>
+    <rect x="454" y="285" width="54" height="15" rx="7.5" fill="#F1F5F9"/>
+    <text x="481" y="296" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#475569">文本材料</text>
+    <circle cx="688" cy="256" r="9.5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <path d="M684.8 252.8 L691.2 259.2 M691.2 252.8 L684.8 259.2" stroke="#64748B" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Composer Input Text -->
+    <text x="72" y="344" class="sans" font-size="13.5" fill="#0F1115">用 bmc_v2.3.bin 更新 POD1 节点 BMC，并按 sn-ip.xlsx 纳管新机器</text>
+
+    <!-- Composer Bottom Toolbar -->
+    <line x1="68" y1="384" x2="708" y2="384" stroke="#F1F5F9"/>
+    <!-- Plus Button -->
+    <circle cx="84" cy="410" r="13" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <path d="M84 404.5 V415.5 M78.5 410 H89.5" stroke="#334155" stroke-width="1.5" stroke-linecap="round"/>
+    <!-- Permission Picker -->
+    <rect x="108" y="397" width="88" height="26" rx="13" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="152" y="414" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#334155">自动审查 ▾</text>
+    <!-- Right Policy Picker -->
+    <rect x="578" y="397" width="86" height="26" rx="13" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="621" y="414" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#475569">智能路由 ▾</text>
+    <!-- Active Blue Send Button -->
+    <circle cx="692" cy="410" r="14" fill="#2563EB"/>
+    <path d="M692 416 V404.5 M687 409 L692 404 L697 409" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Divider to Bubble Preview -->
+    <line x1="52" y1="462" x2="724" y2="462" stroke="#E2E8F0"/>
+    <text x="52" y="488" class="sans" font-size="11.5" font-weight="600" fill="#64748B">已发送消息气泡（只读附件芯片，发送后才开始解析与远端投递）</text>
+
+    <!-- User Message Bubble with Chips -->
+    <rect x="172" y="504" width="552" height="104" rx="16" fill="#EDF3FE" stroke="#DBEAFE"/>
+    <!-- Chip 1: sn-ip.xlsx -->
+    <rect x="190" y="518" width="154" height="26" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <rect x="199" y="525" width="12" height="12" rx="2" fill="#DCFCE7" stroke="#86EFAC"/>
+    <text x="218" y="535" class="sans" font-size="11" font-weight="600" fill="#0F1115">sn-ip.xlsx</text>
+    <text x="282" y="535" class="mono" font-size="10" fill="#64748B">2.0MB</text>
+    <!-- Chip 2: bmc_v2.3.bin -->
+    <rect x="354" y="518" width="268" height="26" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <rect x="363" y="525" width="12" height="12" rx="2" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="382" y="535" class="sans" font-size="11" font-weight="600" fill="#0F1115">bmc_v2.3.bin</text>
+    <text x="464" y="535" class="mono" font-size="10" fill="#64748B">128.4MB ·</text>
+    <text x="526" y="535" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">投递中 64%</text>
+    <!-- Bubble text -->
+    <text x="190" y="576" class="sans" font-size="13.5" fill="#0F1115">用 bmc_v2.3.bin 更新 POD1 节点 BMC，并按 sn-ip.xlsx 纳管新机器</text>
+    <!-- Bubble Footer -->
+    <text x="176" y="630" class="sans" font-size="10.5" fill="#94A3B8">12:04</text>
+    <text x="720" y="630" text-anchor="end" class="sans" font-size="10.5" fill="#15803D">✓ 已受理 · 关联任务 T-0018（Web 端大文件提交时仅在此脚标提示受理中）</text>
+  </g>
+
+  <!-- ==================== PANEL B: 对话内 A2UI 卡片：本地文件投递确认卡 & 远端 MCP 投递 3 态 (x=28, y=680, w=720, h=752) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="680" width="720" height="752" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  </g>
+  <g clip-path="url(#panelBClip)">
+    <rect x="28" y="680" width="720" height="38" fill="#F8FAFC"/>
+    <line x1="28" y1="718" x2="748" y2="718" stroke="#E2E8F0"/>
+    <text x="46" y="704" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">B · 对话内 A2UI 卡片：本地文件投递确认卡 &amp; 远端 MCP 投递 3 态</text>
+    <rect x="614" y="689" width="116" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
+    <text x="672" y="703" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#B45309">A2UI Card Shell</text>
+
+    <!-- Card 1: 安全门禁确认态 -->
+    <rect x="52" y="738" width="672" height="240" rx="12" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.3"/>
+    <rect x="52" y="738" width="672" height="42" rx="12" fill="#FFFBEB"/>
+    <rect x="52" y="766" width="672" height="14" fill="#FFFBEB"/>
+    <line x1="52" y1="780" x2="724" y2="780" stroke="#FDE68A"/>
+    <text x="72" y="764" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">本地文件投递确认</text>
+    <rect x="646" y="749" width="58" height="20" rx="10" fill="#FEF3C7" stroke="#F59E0B"/>
+    <text x="675" y="763" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#B45309">待确认</text>
+
+    <!-- KV Rows (S2 single line ellipsis) -->
+    <text x="72" y="806" class="sans" font-size="11.5" fill="#64748B">源本机路径</text>
+    <text x="192" y="806" class="mono" font-size="11.5" fill="#0F1115">/Users/ops/firmware/bmc_v2.3.bin</text>
+    <line x1="72" y1="818" x2="704" y2="818" stroke="#F1F5F9"/>
+
+    <text x="72" y="838" class="sans" font-size="11.5" fill="#64748B">大小与校验</text>
+    <text x="192" y="838" class="mono" font-size="11.5" fill="#0F1115">128.4 MB · SHA256: 9f4a8e21…c21e</text>
+    <line x1="72" y1="850" x2="704" y2="850" stroke="#F1F5F9"/>
+
+    <text x="72" y="870" class="sans" font-size="11.5" fill="#64748B">目标连接</text>
+    <text x="192" y="870" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">cluskit-prod</text>
+    <text x="274" y="870" class="mono" font-size="11" fill="#475569">(ssh_stdio · 经跳板机)</text>
+    <line x1="72" y1="882" x2="704" y2="882" stroke="#F1F5F9"/>
+
+    <text x="72" y="902" class="sans" font-size="11.5" fill="#64748B">远端暂存路径</text>
+    <text x="192" y="902" class="mono" font-size="11.5" fill="#1D4ED8">/var/tmp/cluskit-staging/9f4a…/bmc_v2.3.bin</text>
+
+    <!-- Footer (S1 right-aligned buttons) -->
+    <line x1="52" y1="922" x2="724" y2="922" stroke="#F1F5F9"/>
+    <text x="72" y="954" class="sans" font-size="10.5" fill="#64748B">仅授权本次只读读取并投递，不暴露其他本机路径</text>
+    <rect x="520" y="936" width="66" height="28" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="553" y="954" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#334155">取消</text>
+    <rect x="596" y="936" width="110" height="28" rx="7" fill="#0F1115"/>
+    <text x="651" y="954" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#FFFFFF">确认投递到远端</text>
+
+    <!-- Card 2: SFTP 传输中态 -->
+    <rect x="52" y="998" width="672" height="198" rx="12" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+    <rect x="52" y="998" width="672" height="42" rx="12" fill="#EEF4FF"/>
+    <rect x="52" y="1026" width="672" height="14" fill="#EEF4FF"/>
+    <line x1="52" y1="1040" x2="724" y2="1040" stroke="#BFDBFE"/>
+    <text x="72" y="1024" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">正在投递到远端 MCP · cluskit-prod</text>
+    <rect x="614" y="1009" width="90" height="20" rx="10" fill="#DBEAFE" stroke="#93C5FD"/>
+    <text x="659" y="1023" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#1D4ED8">SFTP 上传中</text>
+
+    <!-- 3-step Segmented Bar -->
+    <rect x="72" y="1056" width="204" height="26" rx="6" fill="#DCFCE7" stroke="#86EFAC"/>
+    <text x="174" y="1073" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">1. 本地校验 ✓</text>
+
+    <rect x="286" y="1056" width="204" height="26" rx="6" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="388" y="1073" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">2. SFTP 流式上传 64%</text>
+
+    <rect x="500" y="1056" width="204" height="26" rx="6" fill="#F1F5F9" stroke="#E2E8F0"/>
+    <text x="602" y="1073" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">3. 远端 SHA256</text>
+
+    <!-- Full-width Progress Bar -->
+    <rect x="72" y="1098" width="632" height="9" rx="4.5" fill="#DBEAFE"/>
+    <rect x="72" y="1098" width="404" height="9" rx="4.5" fill="#2563EB"/>
+
+    <!-- Progress Detail Line + Cancel -->
+    <line x1="52" y1="1132" x2="724" y2="1132" stroke="#F1F5F9"/>
+    <text x="72" y="1164" class="mono" font-size="11.5" fill="#334155">82.1 / 128.4 MB · 18.4 MB/s · 预计剩余 3s</text>
+    <rect x="616" y="1146" width="88" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="660" y="1164" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#DC2626">取消传输</text>
+
+    <!-- Card 3a: 完成 / 秒传复用态 -->
+    <rect x="52" y="1216" width="328" height="192" rx="12" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.3"/>
+    <rect x="68" y="1232" width="176" height="22" rx="11" fill="#DCFCE7"/>
+    <text x="156" y="1247" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#15803D">⚡ 远端命中同哈希（秒传）</text>
+    <text x="68" y="1278" class="sans" font-size="11" fill="#166534">远端文件已就绪，校验一致，跳过重复上传</text>
+    <rect x="68" y="1294" width="296" height="44" rx="7" fill="#FFFFFF" stroke="#BBF7D0"/>
+    <text x="80" y="1312" class="sans" font-size="9.5" fill="#64748B">remotePath</text>
+    <text x="80" y="1329" class="mono" font-size="10" fill="#0F1115">/var/tmp/cluskit-staging/9f4a…/bmc_v2.3.bin</text>
+    <text x="68" y="1364" class="sans" font-size="11" font-weight="600" fill="#15803D">已自动填入 packagePath，进入固件审批</text>
+    <rect x="272" y="1372" width="92" height="24" rx="6" fill="#FFFFFF" stroke="#86EFAC"/>
+    <text x="318" y="1388" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">查看审批 ›</text>
+
+    <!-- Card 3b: 失败态 -->
+    <rect x="396" y="1216" width="328" height="192" rx="12" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.3"/>
+    <rect x="412" y="1232" width="154" height="22" rx="11" fill="#FEE2E2"/>
+    <text x="489" y="1247" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#DC2626">✕ 远端暂存空间不足</text>
+    <text x="412" y="1278" class="sans" font-size="11.5" font-weight="600" fill="#991B1B">需 256 MB，/var/tmp 仅剩 110 MB</text>
+    <rect x="412" y="1294" width="296" height="44" rx="7" fill="#FFFFFF" stroke="#FECACA"/>
+    <text x="424" y="1312" class="sans" font-size="9.5" fill="#64748B">建议操作</text>
+    <text x="424" y="1329" class="sans" font-size="10.5" fill="#334155">切换至大容量磁盘目录（如 /data/staging）</text>
+    <!-- Footer S1 right-aligned -->
+    <rect x="562" y="1364" width="70" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="597" y="1382" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#991B1B">改目录</text>
+    <rect x="640" y="1364" width="68" height="28" rx="7" fill="#DC2626"/>
+    <text x="674" y="1382" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#FFFFFF">重试</text>
+  </g>
+
+  <!-- ==================== PANEL C: 右栏 TaskDetailShell 420px 任务级「任务文件」区块 (x=772, y=84, w=420, h=688) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="772" y="84" width="420" height="688" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  </g>
+  <g clip-path="url(#panelCClip)">
+    <!-- Standard 38px Rightbar Tabs -->
+    <rect x="772" y="84" width="420" height="38" fill="#FFFFFF"/>
+    <rect x="786" y="91" width="102" height="24" rx="6" fill="#F1F5F9"/>
+    <text x="837" y="107" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#0F1115">任务详情 ×</text>
+    <text x="912" y="107" class="sans" font-size="11" fill="#64748B">台账</text>
+    <text x="960" y="107" class="sans" font-size="11" fill="#64748B">文件</text>
+    <line x1="772" y1="122" x2="1192" y2="122" stroke="#EAECEF"/>
+
+    <!-- Compact TaskHeaderBar -->
+    <rect x="786" y="134" width="392" height="70" rx="10" fill="#F8FAFF" stroke="#DBEAFE"/>
+    <text x="800" y="160" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">更新 POD1 BMC 固件并纳…</text>
+    <rect x="1080" y="144" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1093" y="161" text-anchor="middle" class="sans" font-size="11" fill="#475569">⏸</text>
+    <rect x="1111" y="144" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="1124" y="161" text-anchor="middle" class="sans" font-size="11" fill="#DC2626">✕</text>
+    <rect x="1142" y="144" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1155" y="161" text-anchor="middle" class="sans" font-size="12" font-weight="700" fill="#475569">⋯</text>
+    <text x="800" y="189" class="mono" font-size="9.5" fill="#64748B">T-0018 · 配置管理域 · 12-22 12:04</text>
+    <rect x="1102" y="176" width="64" height="20" rx="10" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="1134" y="190" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#1D4ED8">投递中</text>
+
+    <!-- Compact TaskExecutorCard -->
+    <rect x="786" y="216" width="392" height="86" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="800" y="230" width="114" height="5" rx="2.5" fill="#0F1115"/>
+    <rect x="918" y="230" width="114" height="5" rx="2.5" fill="#2563EB"/>
+    <rect x="1036" y="230" width="128" height="5" rx="2.5" fill="#E2E8F0"/>
+    <text x="800" y="248" class="sans" font-size="9.5" fill="#64748B">阶段 1/3 · 正在投递固件包到远端 MCP</text>
+    <rect x="800" y="258" width="364" height="32" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <circle cx="814" cy="274" r="4" fill="#2563EB"/>
+    <text x="824" y="278" class="sans" font-size="10.5" font-weight="600" fill="#0F1115">Worker-1 · 配置与固件执行器</text>
+    <rect x="1098" y="264" width="56" height="20" rx="5" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="1126" y="277" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#1D4ED8">投影↗</text>
+
+    <!-- 任务文件（3） Vertical List Card -->
+    <rect x="786" y="316" width="392" height="384" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="786" y="316" width="392" height="36" rx="10" fill="#F8FAFC"/>
+    <rect x="786" y="338" width="392" height="14" fill="#F8FAFC"/>
+    <line x1="786" y1="352" x2="1178" y2="352" stroke="#E2E8F0"/>
+    <text x="800" y="339" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">任务文件（3）</text>
+    <text x="1164" y="339" text-anchor="end" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">管理全部 ›</text>
+
+    <!-- File Item 1: sn-ip.xlsx -->
+    <rect x="800" y="366" width="364" height="94" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="812" y="380" width="32" height="36" rx="6" fill="#DCFCE7" stroke="#86EFAC"/>
+    <text x="828" y="402" text-anchor="middle" class="mono" font-size="8.5" font-weight="700" fill="#15803D">XLS</text>
+    <text x="854" y="394" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">sn-ip.xlsx</text>
+    <text x="854" y="411" class="sans" font-size="10" fill="#64748B">2.0 MB · 输入表格</text>
+    <rect x="854" y="423" width="96" height="18" rx="9" fill="#DCFCE7"/>
+    <text x="902" y="436" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#15803D">已解析 1,280 行</text>
+    <rect x="1098" y="418" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1125" y="434" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#334155">查看</text>
+
+    <!-- File Item 2: bmc_v2.3.bin -->
+    <rect x="800" y="472" width="364" height="106" rx="8" fill="#F8FAFF" stroke="#BFDBFE"/>
+    <rect x="812" y="486" width="32" height="36" rx="6" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="828" y="508" text-anchor="middle" class="mono" font-size="8.5" font-weight="700" fill="#1D4ED8">BIN</text>
+    <text x="854" y="500" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">bmc_v2.3.bin</text>
+    <text x="854" y="517" class="sans" font-size="10" fill="#64748B">128.4 MB · 远端投递</text>
+    <rect x="854" y="529" width="230" height="5" rx="2.5" fill="#DBEAFE"/>
+    <rect x="854" y="529" width="147" height="5" rx="2.5" fill="#2563EB"/>
+    <text x="854" y="553" class="mono" font-size="9.5" font-weight="600" fill="#1D4ED8">64% · 18.4 MB/s · 剩 3s</text>
+    <rect x="1098" y="528" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="1125" y="544" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#DC2626">取消</text>
+
+    <!-- File Item 3: pod1-巡检报告.xlsx -->
+    <rect x="800" y="590" width="364" height="94" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="812" y="604" width="32" height="36" rx="6" fill="#DCFCE7" stroke="#86EFAC"/>
+    <text x="828" y="626" text-anchor="middle" class="mono" font-size="8.5" font-weight="700" fill="#15803D">XLS</text>
+    <text x="854" y="618" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">pod1-巡检报告.xlsx</text>
+    <text x="854" y="635" class="sans" font-size="10" fill="#64748B">410 KB · 任务产出</text>
+    <rect x="854" y="647" width="76" height="18" rx="9" fill="#DCFCE7"/>
+    <text x="892" y="660" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#15803D">公式已重算</text>
+    <rect x="1098" y="642" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1125" y="658" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#334155">预览</text>
+
+    <!-- Bottom protection bar -->
+    <rect x="786" y="714" width="392" height="42" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="802" y="739" class="sans" font-size="10" fill="#64748B">活跃任务引用的输入与产出文件已加锁，终态前禁止删除</text>
+  </g>
+
+  <!-- ==================== PANEL D: 右栏独立「文件与暂存」管理 Tab (x=1216, y=84, w=916, h=688) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="1216" y="84" width="916" height="688" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  </g>
+  <g clip-path="url(#panelDClip)">
+    <rect x="1216" y="84" width="916" height="38" fill="#F8FAFC"/>
+    <line x1="1216" y1="122" x2="2132" y2="122" stroke="#E2E8F0"/>
+    <text x="1236" y="108" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">D · 右栏独立「文件与暂存」管理 Tab（OpsDataTable · 单列单语义 + 分页）</text>
+    <rect x="1988" y="93" width="124" height="20" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="2050" y="107" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#475569">右栏独立 Tab</text>
+
+    <!-- Natural-width SegmentedTabs (S6) -->
+    <rect x="1236" y="136" width="332" height="34" rx="8" fill="#F1F5F9"/>
+    <rect x="1239" y="139" width="154" height="28" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="1316" y="157" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">本地附件与制品 (12)</text>
+    <text x="1480" y="157" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#64748B">远端 MCP 暂存 (2 连接)</text>
+
+    <!-- Summary & Filter Bar -->
+    <text x="1236" y="205" class="sans" font-size="11.5" font-weight="600" fill="#334155">本地占用 342.6 MB · 12 个文件</text>
+    <rect x="1426" y="188" width="44" height="24" rx="12" fill="#0F1115"/>
+    <text x="1448" y="204" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">全部</text>
+    <rect x="1476" y="188" width="44" height="24" rx="12" fill="#F1F5F9"/>
+    <text x="1498" y="204" text-anchor="middle" class="sans" font-size="10.5" fill="#475569">表格</text>
+    <rect x="1526" y="188" width="44" height="24" rx="12" fill="#F1F5F9"/>
+    <text x="1548" y="204" text-anchor="middle" class="sans" font-size="10.5" fill="#475569">文档</text>
+    <rect x="1576" y="188" width="66" height="24" rx="12" fill="#F1F5F9"/>
+    <text x="1609" y="204" text-anchor="middle" class="sans" font-size="10.5" fill="#475569">固件制品</text>
+    <rect x="1648" y="188" width="44" height="24" rx="12" fill="#F1F5F9"/>
+    <text x="1670" y="204" text-anchor="middle" class="sans" font-size="10.5" fill="#475569">文本</text>
+    <rect x="1812" y="187" width="186" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1824" y="204" class="sans" font-size="10.5" fill="#94A3B8">搜索文件名 / 任务 / 哈希…</text>
+    <rect x="2008" y="187" width="104" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2060" y="204" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#334155">清理未引用</text>
+
+    <!-- OpsDataTable (S5 single column single semantic + pagination) -->
+    <rect x="1236" y="226" width="876" height="246" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="1236" y="226" width="876" height="34" rx="10" fill="#F8FAFC"/>
+    <rect x="1236" y="248" width="876" height="12" fill="#F8FAFC"/>
+    <line x1="1236" y1="260" x2="2112" y2="260" stroke="#E2E8F0"/>
+    <text x="1254" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">文件名</text>
+    <text x="1454" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">分类</text>
+    <text x="1552" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">大小</text>
+    <text x="1644" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">SHA256</text>
+    <text x="1760" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">关联任务</text>
+    <text x="1862" y="247" class="sans" font-size="11" font-weight="600" fill="#64748B">状态</text>
+    <text x="2092" y="247" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">操作</text>
+
+    <!-- Row 1: sn-ip.xlsx -->
+    <text x="1254" y="286" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">sn-ip.xlsx</text>
+    <rect x="1454" y="272" width="42" height="18" rx="9" fill="#DCFCE7"/>
+    <text x="1475" y="285" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">表格</text>
+    <text x="1552" y="286" class="mono" font-size="11" fill="#334155">2.0 MB</text>
+    <text x="1644" y="286" class="mono" font-size="11" fill="#64748B">a1b2…9c3d</text>
+    <rect x="1760" y="272" width="60" height="19" rx="5" fill="#EEF4FF"/>
+    <text x="1790" y="285" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#1D4ED8">T-0018</text>
+    <text x="1862" y="286" class="sans" font-size="11" font-weight="600" fill="#15803D">已解析</text>
+    <rect x="2012" y="271" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2033" y="286" text-anchor="middle" class="sans" font-size="10" fill="#334155">预览</text>
+    <rect x="2060" y="271" width="32" height="22" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="2076" y="286" text-anchor="middle" class="sans" font-size="10" fill="#64748B">锁</text>
+    <line x1="1236" y1="302" x2="2112" y2="302" stroke="#F1F5F9"/>
+
+    <!-- Row 2: bmc_v2.3.bin -->
+    <text x="1254" y="328" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">bmc_v2.3.bin</text>
+    <rect x="1454" y="314" width="58" height="18" rx="9" fill="#EEF4FF"/>
+    <text x="1483" y="327" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">固件制品</text>
+    <text x="1552" y="328" class="mono" font-size="11" fill="#334155">128.4 MB</text>
+    <text x="1644" y="328" class="mono" font-size="11" fill="#64748B">9f4a…c21e</text>
+    <rect x="1760" y="314" width="60" height="19" rx="5" fill="#EEF4FF"/>
+    <text x="1790" y="327" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#1D4ED8">T-0018</text>
+    <text x="1862" y="328" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">投递中 64%</text>
+    <rect x="2012" y="313" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="2033" y="328" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#DC2626">取消</text>
+    <rect x="2060" y="313" width="32" height="22" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="2076" y="328" text-anchor="middle" class="sans" font-size="10" fill="#64748B">锁</text>
+    <line x1="1236" y1="344" x2="2112" y2="344" stroke="#F1F5F9"/>
+
+    <!-- Row 3: pod1-巡检报告.docx -->
+    <text x="1254" y="370" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">pod1-巡检报告.docx</text>
+    <rect x="1454" y="356" width="42" height="18" rx="9" fill="#FEF3C7"/>
+    <text x="1475" y="369" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#B45309">文档</text>
+    <text x="1552" y="370" class="mono" font-size="11" fill="#334155">1.1 MB</text>
+    <text x="1644" y="370" class="mono" font-size="11" fill="#64748B">7e10…4f88</text>
+    <rect x="1760" y="356" width="60" height="19" rx="5" fill="#F1F5F9"/>
+    <text x="1790" y="369" text-anchor="middle" class="mono" font-size="10" fill="#475569">T-0015</text>
+    <text x="1862" y="370" class="sans" font-size="11" fill="#15803D">已产出</text>
+    <rect x="2012" y="355" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2033" y="370" text-anchor="middle" class="sans" font-size="10" fill="#334155">预览</text>
+    <rect x="2060" y="355" width="32" height="22" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="2076" y="370" text-anchor="middle" class="sans" font-size="10" fill="#DC2626">删</text>
+    <line x1="1236" y1="386" x2="2112" y2="386" stroke="#F1F5F9"/>
+
+    <!-- Row 4: nhc-err.log -->
+    <text x="1254" y="412" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">nhc-err.log</text>
+    <rect x="1454" y="398" width="58" height="18" rx="9" fill="#F1F5F9"/>
+    <text x="1483" y="411" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#475569">文本材料</text>
+    <text x="1552" y="412" class="mono" font-size="11" fill="#334155">42 KB</text>
+    <text x="1644" y="412" class="mono" font-size="11" fill="#64748B">3c8d…11a0</text>
+    <rect x="1760" y="398" width="60" height="19" rx="5" fill="#F1F5F9"/>
+    <text x="1790" y="411" text-anchor="middle" class="mono" font-size="10" fill="#475569">T-0012</text>
+    <text x="1862" y="412" class="sans" font-size="11" fill="#64748B">已归档</text>
+    <rect x="2012" y="397" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2033" y="412" text-anchor="middle" class="sans" font-size="10" fill="#334155">查看</text>
+    <rect x="2060" y="397" width="32" height="22" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="2076" y="412" text-anchor="middle" class="sans" font-size="10" fill="#DC2626">删</text>
+
+    <!-- Pagination Footer -->
+    <line x1="1236" y1="430" x2="2112" y2="430" stroke="#E2E8F0"/>
+    <text x="1254" y="455" class="mono" font-size="10.5" fill="#64748B">1–4 / 12</text>
+    <rect x="1960" y="440" width="24" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1972" y="455" text-anchor="middle" class="mono" font-size="10" fill="#64748B">&lt;</text>
+    <rect x="1989" y="440" width="24" height="22" rx="5" fill="#0F1115"/>
+    <text x="2001" y="455" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#FFFFFF">1</text>
+    <rect x="2018" y="440" width="24" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2030" y="455" text-anchor="middle" class="mono" font-size="10" fill="#334155">2</text>
+    <rect x="2047" y="440" width="24" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2059" y="455" text-anchor="middle" class="mono" font-size="10" fill="#334155">3</text>
+    <rect x="2076" y="440" width="24" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2088" y="455" text-anchor="middle" class="mono" font-size="10" fill="#334155">&gt;</text>
+
+    <!-- Tab 2 Sub-Card: 远端 MCP 暂存视图预览 -->
+    <rect x="1236" y="492" width="876" height="260" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="1236" y="492" width="876" height="36" rx="10" fill="#F8FAFC"/>
+    <rect x="1236" y="514" width="876" height="14" fill="#F8FAFC"/>
+    <line x1="1236" y1="528" x2="2112" y2="528" stroke="#E2E8F0"/>
+    <text x="1254" y="515" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">Tab 2 预览 · 远端 MCP 暂存</text>
+    <rect x="2012" y="498" width="84" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="2054" y="514" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#334155">清理过期</text>
+
+    <!-- Connection Row 1 -->
+    <rect x="1252" y="542" width="844" height="34" rx="7" fill="#EEF4FF" stroke="#BFDBFE"/>
+    <text x="1266" y="563" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">▾ cluskit-prod</text>
+    <text x="1364" y="563" class="mono" font-size="10.5" fill="#1D4ED8">(ssh_stdio)</text>
+    <text x="1456" y="563" class="mono" font-size="10.5" fill="#475569">/var/tmp/cluskit-staging</text>
+    <text x="2082" y="563" text-anchor="end" class="mono" font-size="10.5" font-weight="600" fill="#15803D">远端剩余 42.8 GB</text>
+
+    <!-- Mini Table -->
+    <rect x="1252" y="584" width="844" height="110" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="1252" y="584" width="844" height="28" rx="7" fill="#F8FAFC"/>
+    <line x1="1252" y1="612" x2="2096" y2="612" stroke="#E2E8F0"/>
+    <text x="1268" y="602" class="sans" font-size="10.5" font-weight="600" fill="#64748B">文件名</text>
+    <text x="1418" y="602" class="sans" font-size="10.5" font-weight="600" fill="#64748B">远端路径</text>
+    <text x="1720" y="602" class="sans" font-size="10.5" font-weight="600" fill="#64748B">大小</text>
+    <text x="1808" y="602" class="sans" font-size="10.5" font-weight="600" fill="#64748B">SHA256</text>
+    <text x="1922" y="602" class="sans" font-size="10.5" font-weight="600" fill="#64748B">TTL</text>
+    <text x="2080" y="602" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#64748B">操作</text>
+
+    <text x="1268" y="636" class="sans" font-size="11" font-weight="600" fill="#0F1115">bmc_v2.3.bin</text>
+    <text x="1418" y="636" class="mono" font-size="10" fill="#475569">/var/tmp/cluskit-staging/9f4a…/bmc_v2.3.bin</text>
+    <text x="1720" y="636" class="mono" font-size="10.5" fill="#334155">128.4 MB</text>
+    <text x="1808" y="636" class="mono" font-size="10.5" fill="#64748B">9f4a…c21e</text>
+    <rect x="1918" y="623" width="52" height="17" rx="8.5" fill="#DCFCE7"/>
+    <text x="1944" y="635" text-anchor="middle" class="mono" font-size="9.5" font-weight="600" fill="#15803D">TTL 23h</text>
+    <text x="2080" y="636" text-anchor="end" class="sans" font-size="10" fill="#64748B">引用中 · 锁</text>
+    <line x1="1252" y1="652" x2="2096" y2="652" stroke="#F1F5F9"/>
+
+    <text x="1268" y="676" class="sans" font-size="11" font-weight="600" fill="#0F1115">bios_r4.rom</text>
+    <text x="1418" y="676" class="mono" font-size="10" fill="#475569">/var/tmp/cluskit-staging/4d81…/bios_r4.rom</text>
+    <text x="1720" y="676" class="mono" font-size="10.5" fill="#334155">32.0 MB</text>
+    <text x="1808" y="676" class="mono" font-size="10.5" fill="#64748B">4d81…7b02</text>
+    <rect x="1918" y="663" width="52" height="17" rx="8.5" fill="#FEF3C7"/>
+    <text x="1944" y="675" text-anchor="middle" class="mono" font-size="9.5" font-weight="600" fill="#B45309">TTL 6h</text>
+    <rect x="2036" y="662" width="44" height="20" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="2058" y="676" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#DC2626">清理</text>
+
+    <!-- Collapsed Connection Row 2 -->
+    <rect x="1252" y="706" width="844" height="32" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="1266" y="726" class="sans" font-size="11" font-weight="600" fill="#475569">▸ lab-cluster-02</text>
+    <text x="1376" y="726" class="mono" font-size="10" fill="#64748B">(ssh_stdio) · /data/cluskit-staging</text>
+    <text x="2082" y="726" text-anchor="end" class="mono" font-size="10" fill="#64748B">远端剩余 120.5 GB · 0 个暂存文件</text>
+  </g>
+
+  <!-- ==================== PANEL E: 全局「轨迹」文件与投递留痕 + 右栏「步骤详情」Tab (x=772, y=796, w=1360, h=636) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="772" y="796" width="1360" height="636" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  </g>
+  <g clip-path="url(#panelEClip)">
+    <!-- LEFT PANE: 全局轨迹 (x=772..1712, w=940) -->
+    <rect x="772" y="796" width="940" height="38" fill="#F8FAFC"/>
+    <line x1="772" y1="834" x2="1712" y2="834" stroke="#E2E8F0"/>
+    <text x="792" y="820" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">E · 全局「轨迹」文件与投递留痕</text>
+
+    <!-- Native Topbar Row: 对话 | 轨迹 + 只读审计 + Search -->
+    <text x="792" y="862" class="sans" font-size="12.5" font-weight="500" fill="#64748B">对话</text>
+    <text x="836" y="862" class="sans" font-size="12.5" font-weight="700" fill="#1D4ED8">轨迹</text>
+    <rect x="836" y="869" width="26" height="2" rx="1" fill="#1D4ED8"/>
+    <rect x="872" y="848" width="56" height="18" rx="9" fill="#F1F5F9"/>
+    <text x="900" y="861" text-anchor="middle" class="sans" font-size="10" fill="#475569">只读审计</text>
+    <rect x="1450" y="844" width="242" height="26" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="1464" y="861" class="sans" font-size="11" fill="#94A3B8">搜索文件 / 哈希 / 任务 T-0018…</text>
+    <line x1="772" y1="876" x2="1712" y2="876" stroke="#EAECEF"/>
+
+    <!-- Filter Row -->
+    <rect x="790" y="888" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="846" y="906" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">时间：全部 ▾</text>
+    <rect x="910" y="888" width="124" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="972" y="906" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">任务：T-0018 ▾</text>
+    <rect x="1042" y="888" width="136" height="28" rx="7" fill="#EEF4FF" stroke="#BFDBFE"/>
+    <text x="1110" y="906" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">模块：文件/投递 ▾</text>
+    <rect x="1186" y="888" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="1242" y="906" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">状态：全部 ▾</text>
+    <text x="1692" y="906" text-anchor="end" class="sans" font-size="10.5" fill="#64748B">仅记录关键里程碑 · 不写 200ms 进度帧</text>
+
+    <!-- Structured Log Table (x=790, y=928, w=902, h=480) -->
+    <rect x="790" y="928" width="902" height="480" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="790" y="928" width="902" height="32" rx="10" fill="#F8FAFC"/>
+    <rect x="790" y="950" width="902" height="10" fill="#F8FAFC"/>
+    <line x1="790" y1="960" x2="1692" y2="960" stroke="#E5E7EB"/>
+    <text x="806" y="948" class="sans" font-size="11" font-weight="600" fill="#64748B">时间</text>
+    <text x="886" y="948" class="sans" font-size="11" font-weight="600" fill="#64748B">模块徽章</text>
+    <text x="974" y="948" class="sans" font-size="11" font-weight="600" fill="#64748B">步骤摘要（仅记录里程碑，不刷屏记录进度帧）</text>
+    <text x="1674" y="948" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">状态</text>
+
+    <!-- Row 1: 附件登记 -->
+    <text x="806" y="992" class="mono" font-size="11" fill="#64748B">12:04:02</text>
+    <rect x="886" y="978" width="54" height="20" rx="10" fill="#F1F5F9"/>
+    <text x="913" y="992" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#475569">文件</text>
+    <text x="974" y="992" class="sans" font-size="12" font-weight="600" fill="#0F1115">附件登记 · sn-ip.xlsx (2.0MB) + bmc_v2.3.bin (128.4MB)</text>
+    <text x="974" y="1014" class="sans" font-size="11" fill="#64748B">原生 ctx.attachments 落盘并写入 assistant_attachments（不拷贝正文）</text>
+    <rect x="1612" y="982" width="62" height="20" rx="10" fill="#F1F5F9"/>
+    <text x="1643" y="996" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#475569">已登记</text>
+    <line x1="790" y1="1032" x2="1692" y2="1032" stroke="#F1F5F9"/>
+
+    <!-- Row 2: 表格解析 -->
+    <text x="806" y="1066" class="mono" font-size="11" fill="#64748B">12:04:05</text>
+    <rect x="886" y="1052" width="54" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="913" y="1066" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#15803D">解析</text>
+    <text x="974" y="1066" class="sans" font-size="12" font-weight="600" fill="#0F1115">表格解析 · sn-ip.xlsx → 1,280 行有效资产（重复 2 行已标红）</text>
+    <text x="974" y="1088" class="sans" font-size="11" fill="#64748B">复用宿主 OfficeKit 转 CSV 确定性校验，已写入阶段二待确认草稿</text>
+    <rect x="1618" y="1056" width="56" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="1646" y="1070" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#15803D">成功</text>
+    <line x1="790" y1="1106" x2="1692" y2="1106" stroke="#F1F5F9"/>
+
+    <!-- Row 3: 投递授权 -->
+    <text x="806" y="1140" class="mono" font-size="11" fill="#92400E">12:04:09</text>
+    <rect x="886" y="1126" width="54" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
+    <text x="913" y="1140" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">投递</text>
+    <text x="974" y="1140" class="sans" font-size="12" font-weight="600" fill="#0F1115">投递授权 · 用户确认投递 bmc_v2.3.bin → cluskit-prod (ssh_stdio)</text>
+    <text x="974" y="1162" class="sans" font-size="11" fill="#64748B">一次一授权：源路径已锁定，远端目标 /var/tmp/cluskit-staging/9f4a…</text>
+    <rect x="1612" y="1130" width="62" height="20" rx="10" fill="#FEF3C7"/>
+    <text x="1643" y="1144" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">已确认</text>
+    <line x1="790" y1="1180" x2="1692" y2="1180" stroke="#F1F5F9"/>
+
+    <!-- Row 4: SELECTED SFTP 投递完成 -->
+    <rect x="791" y="1181" width="900" height="78" fill="#EEF4FF" stroke="#2563EB" stroke-width="1.6"/>
+    <rect x="791" y="1181" width="4.5" height="78" fill="#2563EB"/>
+    <text x="806" y="1214" class="mono" font-size="11" font-weight="700" fill="#1D4ED8">12:04:16</text>
+    <rect x="886" y="1200" width="54" height="20" rx="10" fill="#DBEAFE" stroke="#93C5FD"/>
+    <text x="913" y="1214" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">投递</text>
+    <text x="974" y="1214" class="sans" font-size="12" font-weight="700" fill="#0F1115">SFTP 投递完成 · bmc_v2.3.bin (128.4MB · 6.8s · 18.9 MB/s · SHA256 ✓)</text>
+    <text x="974" y="1236" class="sans" font-size="11" fill="#1E40AF">先写 .part 校验远端 sha256sum 后原子 rename，已自动填入 packagePath ›</text>
+    <rect x="1618" y="1204" width="56" height="20" rx="10" fill="#15803D"/>
+    <text x="1646" y="1218" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#FFFFFF">成功</text>
+
+    <!-- Row 5: SFTP 投递失败 -->
+    <rect x="791" y="1260" width="900" height="78" fill="#FFF7F7"/>
+    <text x="806" y="1294" class="mono" font-size="11" fill="#991B1B">12:03:41</text>
+    <rect x="886" y="1280" width="54" height="20" rx="10" fill="#FEE2E2" stroke="#FCA5A5"/>
+    <text x="913" y="1294" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#DC2626">投递</text>
+    <text x="974" y="1294" class="sans" font-size="12" font-weight="600" fill="#991B1B">SFTP 投递失败 · bios_r4.rom → cluskit-prod（远端空间不足）</text>
+    <text x="974" y="1316" class="sans" font-size="11" fill="#B91C1C">预检拦截：需 256 MB，/var/tmp 仅剩 110 MB · 点击查看诊断与改目录 ›</text>
+    <rect x="1618" y="1284" width="56" height="20" rx="10" fill="#DC2626"/>
+    <text x="1646" y="1298" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#FFFFFF">失败</text>
+    <line x1="790" y1="1338" x2="1692" y2="1338" stroke="#FECACA"/>
+
+    <!-- Footer inside log table -->
+    <text x="806" y="1380" class="sans" font-size="11" fill="#64748B">共 5 条文件与投递审计记录（按时间倒序/任务筛选）· 点击任意行在右侧「步骤详情」查看完整校验与指标</text>
+
+    <!-- Vertical Divider between Left Pane and Right Pane -->
+    <line x1="1712" y1="796" x2="1712" y2="1432" stroke="#CBD5E1"/>
+
+    <!-- RIGHT PANE: 独立「步骤详情」Tab (x=1712..2132, w=420, strict S6) -->
+    <rect x="1712" y="796" width="420" height="38" fill="#FFFFFF"/>
+    <rect x="1726" y="803" width="102" height="24" rx="6" fill="#F1F5F9"/>
+    <text x="1777" y="819" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#0F1115">步骤详情 ×</text>
+    <text x="1852" y="819" class="sans" font-size="11" fill="#64748B">任务详情</text>
+    <text x="1918" y="819" class="sans" font-size="11" fill="#64748B">文件</text>
+    <line x1="1712" y1="834" x2="2132" y2="834" stroke="#EAECEF"/>
+
+    <!-- Step Title Block -->
+    <rect x="1728" y="850" width="388" height="82" rx="10" fill="#F0FDF4" stroke="#BBF7D0"/>
+    <text x="1744" y="878" class="sans" font-size="13" font-weight="700" fill="#0F1115">SFTP 投递完成 · bmc_v2.3.bin</text>
+    <rect x="2048" y="861" width="52" height="20" rx="10" fill="#15803D"/>
+    <text x="2074" y="875" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#FFFFFF">成功</text>
+    <text x="1744" y="908" class="mono" font-size="10.5" fill="#166534">2026-12-22 12:04:16 · 耗时 6.8s</text>
+
+    <!-- Structured Audit KV Card -->
+    <rect x="1728" y="948" width="388" height="364" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="1728" y="948" width="388" height="34" rx="10" fill="#F8FAFC"/>
+    <rect x="1728" y="968" width="388" height="14" fill="#F8FAFC"/>
+    <line x1="1728" y1="982" x2="2116" y2="982" stroke="#E2E8F0"/>
+    <text x="1744" y="970" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">审计明细（只读）</text>
+
+    <!-- KV 1 -->
+    <text x="1744" y="1010" class="sans" font-size="10.5" fill="#64748B">所属任务</text>
+    <rect x="1844" y="996" width="60" height="19" rx="5" fill="#EEF4FF"/>
+    <text x="1874" y="1009" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#1D4ED8">T-0018</text>
+    <line x1="1744" y1="1026" x2="2100" y2="1026" stroke="#F1F5F9"/>
+
+    <!-- KV 2 -->
+    <text x="1744" y="1050" class="sans" font-size="10.5" fill="#64748B">目标连接</text>
+    <text x="1844" y="1050" class="sans" font-size="11" font-weight="600" fill="#0F1115">cluskit-prod</text>
+    <text x="1918" y="1050" class="mono" font-size="10" fill="#475569">(ssh_stdio · 经跳板机)</text>
+    <line x1="1744" y1="1066" x2="2100" y2="1066" stroke="#F1F5F9"/>
+
+    <!-- KV 3 -->
+    <text x="1744" y="1090" class="sans" font-size="10.5" fill="#64748B">本地制品</text>
+    <text x="1844" y="1090" class="mono" font-size="10.5" fill="#0F1115">art_9f4a · 128.4 MB</text>
+    <line x1="1744" y1="1106" x2="2100" y2="1106" stroke="#F1F5F9"/>
+
+    <!-- KV 4 -->
+    <text x="1744" y="1130" class="sans" font-size="10.5" fill="#64748B">远端路径</text>
+    <text x="1844" y="1130" class="mono" font-size="10" fill="#1D4ED8">/var/tmp/cluskit-staging/</text>
+    <text x="1844" y="1146" class="mono" font-size="10" fill="#1D4ED8">9f4a…/bmc_v2.3.bin</text>
+    <line x1="1744" y1="1160" x2="2100" y2="1160" stroke="#F1F5F9"/>
+
+    <!-- KV 5 -->
+    <text x="1744" y="1184" class="sans" font-size="10.5" fill="#64748B">完整性校验</text>
+    <text x="1844" y="1184" class="sans" font-size="10.5" font-weight="600" fill="#15803D">本地/远端 SHA256 一致</text>
+    <text x="1844" y="1200" class="mono" font-size="10" fill="#64748B">(9f4a…c21e)</text>
+    <line x1="1744" y1="1214" x2="2100" y2="1214" stroke="#F1F5F9"/>
+
+    <!-- KV 6 -->
+    <text x="1744" y="1238" class="sans" font-size="10.5" fill="#64748B">传输指标</text>
+    <text x="1844" y="1238" class="mono" font-size="10.5" fill="#0F1115">均速 18.9 MB/s · 原子 rename ✓</text>
+    <line x1="1744" y1="1254" x2="2100" y2="1254" stroke="#F1F5F9"/>
+
+    <!-- KV 7 -->
+    <text x="1744" y="1278" class="sans" font-size="10.5" fill="#64748B">空间预检</text>
+    <text x="1844" y="1278" class="sans" font-size="10.5" font-weight="600" fill="#15803D">放行</text>
+    <text x="1874" y="1278" class="mono" font-size="10" fill="#475569">（余 42.8 GB ≥ 256.8 MB）</text>
+
+    <!-- Bottom Action Bar (S1 right-aligned) -->
+    <line x1="1712" y1="1358" x2="2132" y2="1358" stroke="#EAECEF"/>
+    <rect x="1862" y="1376" width="118" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="1921" y="1396" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#334155">打开任务详情 ›</text>
+    <rect x="1990" y="1376" width="126" height="32" rx="7" fill="#0F1115"/>
+    <text x="2053" y="1396" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#FFFFFF">定位到文件管理 ›</text>
+  </g>
+
+  <!-- ==================== PANEL F: 外置虚线设计说明标注区 (S3) (x=28, y=1456, w=2104, h=376) ==================== -->
+  <rect x="28" y="1456" width="2104" height="376" rx="14" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="54" y="1490" class="sans" font-size="14" font-weight="700" fill="#334155">F · 设计说明与架构标注区（外置虚线区 · 严格遵循 S3 纯 UI 分离规范）</text>
+
+  <!-- Card 1: 为什么 Composer 不显示上传进度 -->
+  <rect x="52" y="1508" width="500" height="252" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="52" y="1508" width="500" height="34" rx="10" fill="#FEF3C7"/>
+  <rect x="52" y="1528" width="500" height="14" fill="#FEF3C7"/>
+  <line x1="52" y1="1542" x2="552" y2="1542" stroke="#FCD34D"/>
+  <text x="70" y="1530" class="sans" font-size="12" font-weight="700" fill="#B45309">1. 为什么 Composer 不显示上传进度</text>
+  <text x="70" y="1572" class="sans" font-size="11.5" fill="#334155">• 回车发送前，系统尚不知道这条消息要交给</text>
+  <text x="82" y="1592" class="sans" font-size="11.5" fill="#334155">哪个任务、也不知要投递给哪台远端 MCP，</text>
+  <text x="82" y="1612" class="sans" font-size="11.5" fill="#334155">不应在草稿区伪造“上传进度条”。</text>
+  <text x="70" y="1644" class="sans" font-size="11.5" fill="#334155">• Composer 仅负责选文件与静态前置校验</text>
+  <text x="82" y="1664" class="sans" font-size="11.5" fill="#334155">（体积上限 / 数量 / 重复项），不合规当场拦截。</text>
+  <text x="70" y="1696" class="sans" font-size="11.5" fill="#334155">• 真正的远端投递进度与状态均在回车发送后，</text>
+  <text x="82" y="1716" class="sans" font-size="11.5" fill="#334155">由气泡脚标、A2UI 投递卡与右栏实时承接。</text>
+
+  <!-- Card 2: 五触点全链路分工 -->
+  <rect x="570" y="1508" width="500" height="252" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="570" y="1508" width="500" height="34" rx="10" fill="#EEF4FF"/>
+  <rect x="570" y="1528" width="500" height="14" fill="#EEF4FF"/>
+  <line x1="570" y1="1542" x2="1070" y2="1542" stroke="#BFDBFE"/>
+  <text x="588" y="1530" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">2. 五触点全链路分工</text>
+  <text x="588" y="1572" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">• A · Composer 附件条：</text>
+  <text x="738" y="1572" class="sans" font-size="11.5" fill="#475569">待发草稿与静态校验（无进度）</text>
+  <text x="588" y="1604" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">• B · 对话 A2UI 投递卡：</text>
+  <text x="738" y="1604" class="sans" font-size="11.5" fill="#475569">安全确认、SFTP 3 步进度与终态</text>
+  <text x="588" y="1636" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">• C · 右栏任务详情：</text>
+  <text x="738" y="1636" class="sans" font-size="11.5" fill="#475569">单任务输入/投递/产出文件清单</text>
+  <text x="588" y="1668" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">• D · 右栏「文件与暂存」：</text>
+  <text x="744" y="1668" class="sans" font-size="11.5" fill="#475569">全局本地制品与远端暂存管理</text>
+  <text x="588" y="1700" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">• E · 全局「轨迹」+ 右栏：</text>
+  <text x="744" y="1700" class="sans" font-size="11.5" fill="#475569">里程碑审计与「步骤详情」互跳</text>
+
+  <!-- Card 3: 轨迹留痕策略（里程碑防刷屏） -->
+  <rect x="1088" y="1508" width="500" height="252" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="1088" y="1508" width="500" height="34" rx="10" fill="#DCFCE7"/>
+  <rect x="1088" y="1528" width="500" height="14" fill="#DCFCE7"/>
+  <line x1="1088" y1="1542" x2="1588" y2="1542" stroke="#86EFAC"/>
+  <text x="1106" y="1530" class="sans" font-size="12" font-weight="700" fill="#15803D">3. 轨迹留痕策略（里程碑防刷屏）</text>
+  <text x="1106" y="1572" class="sans" font-size="11.5" fill="#334155">• 轨迹库仅持久化 5 类关键里程碑事件：</text>
+  <text x="1118" y="1596" class="sans" font-size="11" fill="#475569">① 附件登记   ② 表格解析   ③ 投递授权</text>
+  <text x="1118" y="1618" class="sans" font-size="11" fill="#475569">④ SFTP 完成或秒传复用   ⑤ 失败 / 取消</text>
+  <text x="1106" y="1654" class="sans" font-size="11.5" fill="#334155">• 传输中的 200ms 实时进度帧仅通过内存总线</text>
+  <text x="1118" y="1674" class="sans" font-size="11.5" fill="#334155">ui-change-bus 推送给 A2UI / 右栏组件，</text>
+  <text x="1118" y="1694" class="sans" font-size="11.5" fill="#334155">严禁高频写入轨迹表污染审计检索。</text>
+
+  <!-- Card 4: 零新增依赖与安全红线 -->
+  <rect x="1606" y="1508" width="500" height="252" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="1606" y="1508" width="500" height="34" rx="10" fill="#FEF2F2"/>
+  <rect x="1606" y="1528" width="500" height="14" fill="#FEF2F2"/>
+  <line x1="1606" y1="1542" x2="2106" y2="1542" stroke="#FECACA"/>
+  <text x="1624" y="1530" class="sans" font-size="12" font-weight="700" fill="#DC2626">4. 零新增依赖与安全红线</text>
+  <text x="1624" y="1572" class="sans" font-size="11.5" fill="#334155">• 复用 DSH 原生 Attachment / OfficeKit /</text>
+  <text x="1636" y="1592" class="sans" font-size="11.5" fill="#334155">捆绑 Python 与既有 ssh2 连接，不新增重依赖。</text>
+  <text x="1624" y="1624" class="sans" font-size="11.5" fill="#334155">• 活跃任务引用的本地/远端文件一律加锁禁删。</text>
+  <text x="1624" y="1656" class="sans" font-size="11.5" fill="#334155">• 远端 SFTP 一律先写 .part 校验 sha256sum</text>
+  <text x="1636" y="1676" class="sans" font-size="11.5" fill="#334155">一致后原子 rename，并执行 2× 空间预检。</text>
+  <text x="1624" y="1708" class="sans" font-size="11.5" fill="#334155">• 提示词直传本机路径必须走确认卡一次一授权。</text>
+
+  <!-- Bottom Compliance Strip -->
+  <rect x="52" y="1776" width="2054" height="38" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="72" y="1800" class="sans" font-size="11" font-weight="700" fill="#0F1115">规范合规清单：</text>
+  <text x="162" y="1800" class="sans" font-size="11" fill="#334155">S1 底排按钮靠右 ✓   ·   S2 左文右钮单行省略 ✓   ·   S3 纯 UI 与外置虚线标注分离 ✓   ·   S4 待发/确认/传输/秒传/失败/审计全态显式 ✓   ·   S5 单列单语义 + 分页 ✓   ·   S6 右栏 420px 竖向 + 自然宽 Tab ✓   ·   轨迹短徽章 ≤4 字无重影 ✓</text>
+</svg>

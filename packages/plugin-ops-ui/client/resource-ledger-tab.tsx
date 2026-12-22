@@ -38,6 +38,10 @@ export interface LedgerNodeRow {
  sampled_at?:number|null
  revision?:number
  manual_fields?:string[]
+ inband_auth_label?:string|null
+ outband_auth_label?:string|null
+ inband_auth_state?:'resolved'|'auth_failed'|'unconfigured'
+ outband_auth_state?:'resolved'|'auth_failed'|'unconfigured'
  field_conflicts?:{field:string;label:string;manual:string;observed:string}[]
  double_slot_conflict?:boolean
  field_conflict?:boolean
@@ -194,6 +198,32 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
  },[load,selected])
 
  const chosen=nodes.find(n=>n.object_ref===selected)
+ const [assetAuth,setAssetAuth]=useState<{inband?:{credId:string;name:string;username:string;authType:string;status:string;sourceLevel:string;sourceRef:string}|null;outband?:{credId:string;name:string;username:string;authType:string;status:string;sourceLevel:string;sourceRef:string}|null}>({})
+ const [vaultCreds,setVaultCreds]=useState<{credId:string;name:string;channel:string;username:string;status:string}[]>([])
+ useEffect(()=>{
+  if(!chosen){setAssetAuth({});return}
+  let alive=true
+  const rawCall=b.call as unknown as <T>(uri:string,req:object,sig?:AbortSignal)=>Promise<T>
+  void Promise.allSettled([
+   rawCall<typeof assetAuth>('cluskit.ui/resolveAssetAuth',{objectRef:chosen.object_ref},b.signal),
+   rawCall<{items:typeof vaultCreds}>('cluskit.ui/listCredentials',{},b.signal),
+  ]).then(([auth,creds])=>{
+   if(!alive)return
+   if(auth.status==='fulfilled')setAssetAuth(auth.value??{})
+   if(creds.status==='fulfilled')setVaultCreds(creds.value?.items??[])
+  })
+  return ()=>{alive=false}
+ },[chosen?.object_ref,b])
+ const bindChosenCred=async(channel:'inband_ssh'|'outband_bmc',credId:string)=>{
+  if(!chosen||!credId)return
+  try{
+   const rawCall=b.call as unknown as <T>(uri:string,req:object)=>Promise<T>
+   await rawCall('cluskit.ui/bindAssetCredential',{objectRef:chosen.object_ref,channel,credId})
+   const next=await rawCall<typeof assetAuth>('cluskit.ui/resolveAssetAuth',{objectRef:chosen.object_ref})
+   setAssetAuth(next??{})
+   setNotice(`已覆盖${channel==='outband_bmc'?'带外':'带内'}认证凭据引用。`)
+  }catch{setNotice('凭据绑定失败，请稍后重试。')}
+ }
  const [page,setPage]=useState(0)
  const ledgerPageSize=50
  useEffect(()=>{setPage(0)},[query,statusFilter,missingFilter,viewMode])
@@ -513,6 +543,12 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
  const ledgerModalCols=useMemo<OpsTableColumn<LedgerNodeRow>[]>(()=>[
   {key:'node',header:'节点',cellClassName:'cluskit-ledger-name-cell',render:n=><strong>{n.display_name}</strong>},
   ...ledgerBaseCols,
+  {key:'inbandAuth',header:'带内认证',fit:true,render:n=><Tag tone={n.inband_auth_state==='auth_failed'?'danger':n.inband_auth_state==='resolved'?'success':'warning'}>
+   {n.inband_auth_label??'未配置 · 运行时补录'}
+  </Tag>},
+  {key:'outbandAuth',header:'带外认证',fit:true,render:n=><Tag tone={n.outband_auth_state==='auth_failed'?'danger':n.outband_auth_state==='resolved'?'success':'warning'}>
+   {n.outband_auth_label??'未配置 · 运行时补录'}
+  </Tag>},
  ],[ledgerBaseCols])
  const edgeCols=useMemo<OpsTableColumn<TopologyEdgeRow>[]>(()=>[
   {key:'type',header:'关系类型',fit:true,render:e=><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag>},
@@ -590,6 +626,7 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
      {value:'all',label:'缺信息：全部'},{value:'no_outband',label:'缺带外 IP'},{value:'no_template',label:'未绑模板'},
      {value:'unhealthy',label:'非健康态'},{value:'missing_id',label:'缺少有效物理标识'},
     ]}/>
+    <Button size="sm" variant="outline" onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'mcp'},cancelable:true}))}>加密凭据 ›</Button>
    </div>}
    {notice&&<p className="cluskit-dock-info" role="status">{notice}</p>}
   </section>
@@ -680,6 +717,7 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
      </div>
      <div className="cluskit-ledger-batchbar-actions">
       <Button size="sm" variant="outline" disabled={busy} onClick={()=>setBindTarget('__batch__')}>批量绑模板</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'mcp'},cancelable:true}))}>批量覆盖凭据</Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={()=>void batchGather()}>批量重采</Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportCsv()}>导出 CSV</Button>
       <ConfirmAction size="sm" variant="outline" disabled={busy} confirmation={{key:`batch-maintenance:${selectedIds.length}`,title:'批量切换维护状态',description:`将选中的 ${selectedIds.length} 台资产切换为维护中；需要关联未关闭故障单证据。`,confirmLabel:'确认切维护'}} onConfirm={()=>void batchMaintenance()}>切维护</ConfirmAction>
@@ -788,6 +826,20 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
       <dl className="ck-ed-kv">
        <dt>带内管理 IP</dt><dd className="mono">{chosen.inband_ip||'未采集'}</dd>
        <dt>带外 BMC IP</dt><dd className="mono">{chosen.outband_ip||'缺带外'} {chosen.manual_fields?.includes('address')?<Tag tone="outline">手工录入</Tag>:null}</dd>
+       <dt>带内认证</dt><dd style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+        <Tag tone={assetAuth.inband?.status==='auth_failed'?'danger':assetAuth.inband?'success':'warning'}>{assetAuth.inband?`${assetAuth.inband.username} · ${assetAuth.inband.sourceLevel==='node'?'节点覆盖':'继承自 '+assetAuth.inband.sourceLevel}`:'未配置 · 运行时补录'}</Tag>
+        <select aria-label="覆盖带内凭据" value={assetAuth.inband?.credId??''} onChange={e=>void bindChosenCred('inband_ssh',e.target.value)} style={{height:24,fontSize:11,borderRadius:5,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 4px'}}>
+         <option value="">切换/覆盖凭据…</option>
+         {vaultCreds.filter(c=>c.channel==='inband_ssh').map(c=><option key={c.credId} value={c.credId}>{c.name}（{c.username}）</option>)}
+        </select>
+       </dd>
+       <dt>带外认证</dt><dd style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+        <Tag tone={assetAuth.outband?.status==='auth_failed'?'danger':assetAuth.outband?'success':'warning'}>{assetAuth.outband?`${assetAuth.outband.username} · ${assetAuth.outband.sourceLevel==='node'?'节点覆盖':'继承自 '+assetAuth.outband.sourceLevel}`:'未配置 · 运行时补录'}</Tag>
+        <select aria-label="覆盖带外凭据" value={assetAuth.outband?.credId??''} onChange={e=>void bindChosenCred('outband_bmc',e.target.value)} style={{height:24,fontSize:11,borderRadius:5,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 4px'}}>
+         <option value="">切换/覆盖凭据…</option>
+         {vaultCreds.filter(c=>c.channel==='outband_bmc').map(c=><option key={c.credId} value={c.credId}>{c.name}（{c.username}）</option>)}
+        </select>
+       </dd>
        <dt>CPU / 内存</dt><dd>{chosen.cpu||'未采集'} / {fmtMemory(chosen.memory_kib)}</dd>
        <dt>主板 SN</dt><dd className="mono">{chosen.serial||'缺少有效物理标识'} {chosen.manual_fields?.includes('serial')?<Tag tone="outline">手工录入</Tag>:null}</dd>
        <dt>主板 UUID</dt><dd className="mono">{chosen.uuid||'—'}</dd>

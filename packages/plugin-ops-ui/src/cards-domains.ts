@@ -42,6 +42,8 @@ const extendedKinds={
  'intake.template_diff':{title:'创建 / 更新运维模板确认',brief:'所有字段已通过 Cluskit2-MCP 固定枚举校验；确认发布后才生成新版本并按需绑定目标，不写节点。',verbs:{save_draft:{global:true,writes:true},cancel:{global:true},publish_and_bind:{global:true,writes:true}}},
  'intake.ledger_field_diff':{title:'资产台账字段变更确认',brief:'仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。',verbs:{confirm_apply:{global:true,writes:true},cancel:{global:true}}},
  'cluskit.task.proposal':{title:'跨领域联动任务提案',brief:'仅跨领域联动流程通过提案卡发起多节点 TaskFlow，用户确认后创建。',verbs:{confirm_proposal:{global:true,writes:true},cancel:{global:true}}},
+ 'cluskit.artifact.stage':{title:'本地文件投递确认',brief:'确认将本地文件投递到远端 MCP 暂存目录（SHA-256 校验与原子落盘）。',verbs:{confirm_stage:{global:true,writes:true},cancel:{global:true}}},
+ 'cluskit.auth.credential':{title:'节点认证凭据补录',brief:'专用安全通道录入认证凭据，明文不进入对话历史、日志或 LLM。',verbs:{cancel:{global:true}}},
 } as const
 // Keep the historical enumerable key surface stable while still exposing the two
 // V2 intake actions; index.ts enables enumeration before registering native cards.
@@ -87,6 +89,8 @@ export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('intake.ledger_field_diff'),objectRef:ID,displayName:z.string().max(253),
   rows:z.array(z.strictObject({field:ID,label:z.string().max(120),oldValue:z.string().max(4096),newValue:z.string().max(4096)})).min(1).max(50),reason:z.string().max(500).optional(),digest:SHA}),
  z.strictObject({action:z.literal('cluskit.task.proposal'),proposalId:ID,taskId:ID.optional(),title:z.string().max(512),summary:z.string().max(16*1024).optional(),domains:z.array(z.string().max(64)).max(16).optional(),digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.artifact.stage'),stageId:ID,taskId:ID.optional(),sourcePath:z.string().max(4096),sizeBytes:Rev,sha256:SHA,connectionId:ID,connectionName:z.string().max(250),stagingDir:z.string().max(4096),remotePath:z.string().max(4096),digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.auth.credential'),cardId:ID,taskId:ID,taskLabel:z.string().max(250),targetScopeLabel:z.string().max(500),channel:z.enum(['inband_ssh','outband_bmc']),authState:z.enum(['waiting_auth','auth_failed']),reason:z.string().max(500),credId:ID.optional(),credName:z.string().max(250).optional(),digest:SHA}),
 ])
 export type Proof=z.infer<typeof proof>
 export type CardState='open'|'settled'|'expired'|'unavailable'
@@ -257,6 +261,25 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    const summary=typeof request.summary==='string'?request.summary.slice(0,16*1024):undefined
    const domains=Array.isArray(request.domains)?request.domains.filter((x):x is string=>typeof x==='string').slice(0,16):undefined
    return {action,proposalId,...(taskId?{taskId}:{}),title,...(summary!==undefined?{summary}:{}),...(domains!==undefined?{domains}:{}),digest:hash([action,proposalId,taskId??null,title,summary??null,domains??null])}
+  }
+  case 'cluskit.artifact.stage':{
+   fields(request,'stageId','taskId','sourcePath','sizeBytes','sha256','connectionId','connectionName','stagingDir','remotePath')
+   const stageId=ID.parse(request.stageId),taskId=request.taskId===undefined?undefined:ID.parse(request.taskId)
+   const sourcePath=text(request.sourcePath,4096),sizeBytes=Rev.parse(request.sizeBytes),sha256=SHA.parse(request.sha256)
+   const connectionId=ID.parse(request.connectionId),connectionName=text(request.connectionName,250)
+   const stagingDir=text(request.stagingDir,4096),remotePath=text(request.remotePath,4096)
+   return {action,stageId,...(taskId?{taskId}:{}),sourcePath,sizeBytes,sha256,connectionId,connectionName,stagingDir,remotePath,digest:hash([action,stageId,taskId??null,sourcePath,sizeBytes,sha256,connectionId,remotePath])}
+  }
+  case 'cluskit.auth.credential':{
+   fields(request,'cardId','taskId','taskLabel','targetScopeLabel','channel','authState','reason','credId','credName')
+   const cardId=ID.parse(request.cardId),taskId=ID.parse(request.taskId)
+   const taskLabel=text(request.taskLabel,250),targetScopeLabel=text(request.targetScopeLabel,500)
+   const channel=request.channel==='outband_bmc'?'outband_bmc':'inband_ssh'
+   const authState=request.authState==='auth_failed'?'auth_failed':'waiting_auth'
+   const reason=text(request.reason,500)
+   const credId=request.credId===undefined?undefined:ID.parse(request.credId)
+   const credName=typeof request.credName==='string'?request.credName.slice(0,250):undefined
+   return {action,cardId,taskId,taskLabel,targetScopeLabel,channel,authState,reason,...(credId?{credId}:{}),...(credName?{credName}:{}),digest:hash([action,cardId,taskId,channel,authState,credId??null])}
   }
  }
 }
@@ -480,6 +503,18 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    if(!found){out.state='unavailable';out.actions=[]}
    else if(['confirmed','cancelled','dismissed'].includes(String(found.entry.state??''))){out.state='settled';out.actions=[]}
    else out.actions=['confirm_proposal','cancel']
+   break
+  }
+  case 'cluskit.artifact.stage':{
+   out.subject={stageId:p.stageId,...(p.taskId?{taskId:p.taskId}:{})}
+   out.facts={stageId:p.stageId,sourcePath:p.sourcePath,sizeBytes:p.sizeBytes,sha256:p.sha256,connectionId:p.connectionId,connectionName:p.connectionName,stagingDir:p.stagingDir,remotePath:p.remotePath,stageState:'pending_confirm'}
+   out.actions=['confirm_stage','cancel']
+   break
+  }
+  case 'cluskit.auth.credential':{
+   out.subject={cardId:p.cardId,taskId:p.taskId}
+   out.facts={cardId:p.cardId,taskId:p.taskId,taskLabel:p.taskLabel,targetScopeLabel:p.targetScopeLabel,channel:p.channel,authState:p.authState,reason:p.reason,...(p.credId?{credId:p.credId}:{}),...(p.credName?{credName:p.credName}:{})}
+   out.actions=['cancel']
    break
   }
  }
@@ -743,6 +778,15 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
     d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
     return {phase:'applied' as const,taskId:newTaskId}
    })
+  }
+  case 'cluskit.artifact.stage':{
+   if(verb==='cancel')return 'rejected' as const
+   if(verb!=='confirm_stage')throw Error('card_action_not_offered')
+   return 'applied' as const
+  }
+  case 'cluskit.auth.credential':{
+   if(verb!=='cancel')throw Error('card_action_not_offered')
+   return 'rejected' as const
   }
  }
 }

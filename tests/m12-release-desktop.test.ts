@@ -40,8 +40,8 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
  expect(plan.mode).toBe('full')
  expect(plan.appName).toBe('DeepSeek Harness Next.app')
  expect(plan.appId).toBe('com.iskylite.dshcluskit.next')
- expect(plan.version).toBe('0.0.7')
- expect(plan.packageVersion).toBe(expectedRelease+'+cluskit.0.0.7')
+ expect(plan.version).toBe('0.0.8')
+ expect(plan.packageVersion).toBe(expectedRelease+'+cluskit.0.0.8')
  expect(plan.upstreamRelease).toBe(expectedRelease)
  expect(plan.host).toBe('da0d9842537f4ce472691d53ad9467eaa5a0b0a8')
  expect(plan.upstreamSetup[3][1]).toEqual(['run','package:desktop:dir','mac-arm64','--unsigned'])
@@ -49,8 +49,8 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
  expect(plan.package[1]).toHaveLength(5)
  expect(plan.package[1][3]).toBe('/tmp/dsh-desktop-<temp>/package-out')
  expect(plan.artifacts).toEqual([
-  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg',
-  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg.sha256',
+  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.8-arm64-adhoc.dmg',
+  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.8-arm64-adhoc.dmg.sha256',
  ])
  expect(plan.receipt).toBeUndefined()
  expect(plan.acceptanceLog).toBeUndefined()
@@ -186,7 +186,7 @@ it('pins the eight first-party manifests, keeping the host dependency version in
  expect(packages).toHaveLength(7)
  for(const path of [resolve('package.json'),...packages]){
   const manifest=JSON.parse(readFileSync(path,'utf8'))
-  expect(manifest.version).toBe('0.0.7')
+  expect(manifest.version).toBe('0.0.8')
   for(const [name,version] of Object.entries(manifest.dependencies??{})){
    if(name.startsWith('@cluskit/'))expect(version).toBe('workspace:*')
   }
@@ -196,12 +196,12 @@ it('pins the eight first-party manifests, keeping the host dependency version in
 
 it('preserves stable and numbered alpha release identities while preserving the stock short version and numeric Apple build',()=>{
  expect(productVersionKey).toBe('CluskitReleaseVersion')
- expect(desktopVersion(productVersion)).toEqual({version:'0.0.7',shortVersion:expectedRelease,bundleVersion:'9'})
- expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg')
- expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-x64-adhoc.dmg')
+ expect(desktopVersion(productVersion)).toEqual({version:'0.0.8',shortVersion:expectedRelease,bundleVersion:'10'})
+ expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.8-arm64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.8-x64-adhoc.dmg')
  expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:expectedRelease,bundleVersion:'1'})
  expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:expectedRelease,bundleVersion:'2'})
- expect(()=>desktopVersion('0.0.8')).toThrow(/positive desktop build number/u)
+ expect(()=>desktopVersion('0.0.9')).toThrow(/positive desktop build number/u)
  expect(()=>desktopVersion('0.0.0-alpha00')).toThrow()
  expect(()=>desktopVersion('00.0.1')).toThrow()
  expect(()=>desktopVersion('0.2.3-alpha.4')).toThrow()

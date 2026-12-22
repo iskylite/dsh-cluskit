@@ -208,12 +208,12 @@
 
     <!-- Bottom Disclosure Rows -->
     <rect x="52" y="992" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
-    <text x="72" y="1016" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 外部感知与定时巡检策略（当前：观察提醒模式 · 2 个定时计划）</text>
-    <text x="888" y="1016" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置（详见图 24）›</text>
+    <text x="72" y="1016" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 外部感知与双模定时任务（当前：观察提醒 · 4 个定时计划）</text>
+    <text x="888" y="1016" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置 ›</text>
 
     <rect x="52" y="1038" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
     <text x="72" y="1062" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 运维助手新会话默认权限模式与 MCP 优先策略（当前：自动审查 · 推荐）</text>
-    <text x="888" y="1062" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置（详见图 24）›</text>
+    <text x="888" y="1062" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置 ›</text>
   </g>
 
   <!-- ==================== EXTERNAL CALLOUT GUTTER (x=948..1252) ==================== -->
@@ -262,9 +262,10 @@
 
   <circle cx="978" cy="1016" r="10" fill="#2563EB"/>
   <text x="978" y="1020" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">6</text>
-  <text x="996" y="1020" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">底部展开态详图见图 24</text>
-  <text x="968" y="1042" class="sans" font-size="11.5" fill="#475569">外部感知、定时巡检表与默认权限</text>
-  <text x="968" y="1060" class="sans" font-size="11.5" fill="#475569">展开态详见图 24。</text>
+  <text x="996" y="1020" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">底部折叠项与凭据库详图索引</text>
+  <text x="968" y="1040" class="sans" font-size="11.5" fill="#475569">• 外部感知与双模定时任务：图 24 / 31</text>
+  <text x="968" y="1058" class="sans" font-size="11.5" fill="#475569">• 本地加密凭据库（独立分区）：图 32</text>
+  <text x="968" y="1076" class="sans" font-size="11.5" fill="#475569">• 默认权限（完全权限修订）：补丁 3</text>
 
   <path d="M948 252 L908 232" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#l_arrowBlue)"/>
   <path d="M948 404 L888 424" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#l_arrowBlue)"/>
@@ -331,8 +332,8 @@
     <rect x="646.0" y="1306" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="650.0" y="1309" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="715.0" y="1322.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">外部感知/默认权限 ›</text>
-    <text x="788.0" y="1322.5" font-size="10.3" fill="#334155">展开外部感知策略、定时巡检与默认权限</text>
-    <text x="1238.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 展开态详图 (图24)</text>
+    <text x="788.0" y="1322.5" font-size="10.3" fill="#334155">展开外部感知、双模定时与默认权限</text>
+    <text x="1238.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图 24 / 31（凭据库见 32）</text>
   </g>
   <!-- EXTERNAL_BUTTON_SPEC_END -->
 

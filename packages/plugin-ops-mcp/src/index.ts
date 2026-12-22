@@ -17,6 +17,13 @@ import {
 import { Gateway, INTERNAL_LEDGER_TOOLS, type ConnectionRef, type ExposedTool, type InternalLedgerToolStatus, type McpDomain, type SaveConnection, type SyncToolsOptions, type ToolRef, type ToolScope } from './gateway.ts'
 
 export {openClient} from './transport.ts'
+export {stageLocalFile,computeLocalFileSha256,sanitizeStagingFilename,DEFAULT_STAGING_ROOT,PROGRESS_THROTTLE_MS} from './staging.ts'
+export type {StageProgressFrame,StageLocalFileMeta,StageLocalFileResult,SftpStageAdapter} from './staging.ts'
+export {CredentialVault,isAuthFailureMessage,verifySshCredential,distributeSshPublicKey} from './credential-vault.ts'
+export type {CredentialChannel,CredentialAuthType,CredentialStatus,CredentialScope,CredentialMetadata,SaveCredentialInput,ResolvedAssetAuth,EphemeralCredentialSlot} from './credential-vault.ts'
+export {injectSecretsForWire,extractTargetRefs,notifyAuthFailureIfMatched} from './secret-bypass.ts'
+export type {SecretInjectionResult} from './secret-bypass.ts'
+export {sealCredential,unsealCredential} from './security.ts'
 export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
 export type {McpActionAdapter,PreparedMcpAction,PreparedBenchmarkMcpAction,PreparedCancelMcpAction} from './gateway.ts'

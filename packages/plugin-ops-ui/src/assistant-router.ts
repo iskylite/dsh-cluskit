@@ -461,18 +461,23 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const row=store.readTx(tx=>tx.prepare(`SELECT t.payload_json FROM assistant_inputs i
     JOIN assistant_triggers t ON t.trigger_id=i.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id
     WHERE i.input_id=? AND ${assistantObjectScopeSql('input','i.input_id')} AND s.kind='owner_ui' AND s.actor='owner' AND s.enabled=1`).get(decision.inputId,sessionId))
-  const admission=row?JSON.parse(String(row.payload_json)) as {referenceTaskId?:string;taskId?:string;materialIds?:string[];content:string;clientMessageId?:string}:undefined
-  if(admission?.materialIds?.length&&!admission.referenceTaskId&&!admission.taskId){
+  const admission=row?JSON.parse(String(row.payload_json)) as {referenceTaskId?:string;taskId?:string;materialIds?:string[];artifactIds?:string[];content:string;clientMessageId?:string}:undefined
+  // Patch 3 §7.1.3: Unlock Router when artifactIds are present OR when user asks for operational work.
+  // Keep strict readAttachment lock ONLY for explicit pure-text review requests on legacy text materialIds.
+  if(admission?.materialIds?.length&&!admission.artifactIds?.length&&!admission.referenceTaskId&&!admission.taskId){
    const intent=intents[0]
-   if(intents.length===1&&(intent?.kind==='reply'||intent?.kind==='chat')&&intent.quote===admission.content&&
-      !intent.readAttachment&&
-      Object.keys(intent).every(k=>['kind','quote','span','reply'].includes(k)))return intent.kind==='chat'?clarify('附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。'):decision
-   if(admission.materialIds.length>1)return clarify('想让我分析哪份附件？请在原消息中选择要读取的文件。')
-   if(intents.length!==1||intent?.kind!=='accept'||intent.readAttachment!==true||intent.quote!==admission.content||
-      Object.keys(intent).some(k=>!['kind','quote','span','title','materialIds','readAttachment','business','targets','planFirst','clusterScope'].includes(k))||
-      intent.materialIds!==undefined&&JSON.stringify(intent.materialIds)!==JSON.stringify(admission.materialIds))
-    return clarify(admission.clientMessageId?.startsWith(readPrefix)?
-     '未收到执行模型所需的附件阅读提案，未发送正文。请检查模型的工具支持。':'附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。')
+   const isExplicitBusiness=intents.length===1&&intent?.kind==='accept'&&Boolean(intent.business)&&intent.readAttachment!==true
+   if(!isExplicitBusiness){
+    if(intents.length===1&&(intent?.kind==='reply'||intent?.kind==='chat')&&intent.quote===admission.content&&
+       !intent.readAttachment&&
+       Object.keys(intent).every(k=>['kind','quote','span','reply'].includes(k)))return intent.kind==='chat'?clarify('附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。'):decision
+    if(admission.materialIds.length>1)return clarify('想让我分析哪份附件？请在原消息中选择要读取的文件。')
+    if(intents.length!==1||intent?.kind!=='accept'||intent.readAttachment!==true||intent.quote!==admission.content||
+       Object.keys(intent).some(k=>!['kind','quote','span','title','materialIds','artifactIds','readAttachment','business','targets','planFirst','clusterScope'].includes(k))||
+       intent.materialIds!==undefined&&JSON.stringify(intent.materialIds)!==JSON.stringify(admission.materialIds))
+     return clarify(admission.clientMessageId?.startsWith(readPrefix)?
+      '未收到执行模型所需的附件阅读提案，未发送正文。请检查模型的工具支持。':'附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。')
+   }
   }
   if(!targeted.length)return decision
   if(!admission?.referenceTaskId||targeted.some(i=>i.taskId!==admission.referenceTaskId)){

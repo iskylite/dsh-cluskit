@@ -112,6 +112,20 @@ export const opsErrorCatalog={
  invalid_reset_scopes:copy('重置范围无效','未选择有效的重置数据类别。','请至少勾选一项要清空的数据类别后重试。'),
  reset_scope_referenced_by_history:copy('所选配置仍被历史记录引用','当前保留的会话或历史记录仍引用了要清空的 MCP 服务，无法单独删除。','请同时勾选「会话、任务与执行轨迹」后重新执行重置。'),
  reset_templates_require_conversations:copy('模板/Skill/记忆需与会话记录一并重建','受不可变审计保护约束，单独清空模板、Skill 或记忆需要同步重建业务库。','请同时勾选「会话、任务与执行轨迹」后重试。'),
+ assistant_attachment_unsupported:copy('不支持的文件格式','所选文件格式不在当前受理范围之内。','请改用表格（.xlsx/.xls/.ods/.csv/.tsv）、文档（.docx/.doc/.pptx/.ppt/.pdf）、常见文本或受控制品格式后重试。'),
+ assistant_attachment_too_large:copy('超出单文件大小上限','超出单文件 10 GB 上限（选文件即拦截），无法作为会话附件导入。','请移除或替换为合规文件。'),
+ assistant_attachment_duplicate:copy('已添加同名同大小文件','当前草稿已包含相同文件名与大小的附件。','请移除重复项或更换文件后再试。'),
+ assistant_attachment_invalid_path:copy('文件名或路径非法','文件名包含控制字符、路径分隔符或不可用字符。','请重命名文件为安全文件名后重新选择。'),
+ assistant_attachment_receipt_invalid:copy('附件上传回执无效','宿主未能核验所选文件的原生上传回执（可能已过期或会话已变化）。','请移除该附件后重新选择上传。'),
+ assistant_attachment_invalid_utf8:copy('文本文件编码不受支持','该文本文件不是合法 UTF-8 编码或包含空字节/危险脚本标签。','请转换为 UTF-8 纯文本后重试。'),
+ sftp_space_insufficient:copy('远端暂存空间不足','目标暂存目录可用空间低于所需空间（需 ≥ 2 × 文件大小）。','请切换至大容量磁盘目录（如 /data/staging）或清理过期暂存后重试。'),
+ sftp_checksum_mismatch:copy('远端文件校验不一致','SFTP 上传完成后远端 SHA256 校验与本地不匹配，临时文件已丢弃。','请检查网络链路与磁盘健康后重新投递。'),
+ mcp_staging_unsupported:copy('当前 MCP 连接不支持自动文件投递','该传输方式未配置伴生上传端点或制品库地址。','请改用 SSH MCP 连接，或手动提供远端可访问路径 / 制品库 URL。'),
+ mcp_staging_path_requires_confirmation:copy('本地文件外发需用户确认','提示词直接指定的本机路径不会静默读取并上传至远端 MCP。','请在「本地文件投递确认」卡片中核对哈希与目标后点击确认。'),
+ mcp_staging_web_local_path_blocked:copy('Web 模式无法读取本机路径','当前通过远端 Web 访问，无法直接访问您电脑上的本地路径。','请通过对话框附件按钮选择上传该文件。'),
+ credential_scope_violation:copy('凭据作用域不匹配（已拦截）','目标节点不在所选凭据的绑定作用域之内，已阻止跨主机发送凭据。','请在「本地加密凭据库」核对绑定范围，或为目标节点配置专属凭据。'),
+ credential_auth_failed:copy('节点认证失败（已触发熔断）','远端返回认证失败或权限拒绝，为防止账号锁定已暂停依赖任务。','请在认证卡片或「本地加密凭据库」更新密码并单节点验证恢复。'),
+ credential_plaintext_in_chat:copy('检测到疑似明文密码或私钥','请勿在对话框中直接粘贴密码或私钥原文。','请删除敏感内容，改用安全凭据补录卡或「设置 → MCP 与能力开放 → 本地加密凭据库」。'),
 } as const satisfies Record<string,OpsErrorCopy>
 const generic=copy('运维请求失败','本次操作未能完成。','请按调用编号核对日志。')
 const transportReasons:Readonly<Record<string,string>>={ECONNRESET:'对端重置了连接。',ECONNREFUSED:'对端拒绝连接。',ETIMEDOUT:'等待连接或握手超时。',ENOTFOUND:'无法解析主机名。',EHOSTUNREACH:'目标主机不可达。',AUTHENTICATION:'SSH 认证未通过。'}

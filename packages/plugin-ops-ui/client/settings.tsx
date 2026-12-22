@@ -7,6 +7,7 @@ import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {ExternalSensingAndDefaults} from './settings-discovery.tsx'
 import {McpSettings} from './settings-mcp.tsx'
+import {LocalCredentialVault} from './settings-credentials.tsx'
 import {PolicySettings} from './settings-policy.tsx'
 import {SkillSettings} from './settings-skills.tsx'
 import {BackupSettings,type BackupSettingsCall} from './settings-backup.tsx'
@@ -83,7 +84,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
     <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
    </div>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
-    {page==='mcp'&&<><McpSettings connection={connection}/><ExternalSensingAndDefaults call={call} connection={connection} quarantined={!!data.data?.recovery.quarantined}/></>}
+    {page==='mcp'&&<><McpSettings connection={connection}/><LocalCredentialVault call={call as never}/><ExternalSensingAndDefaults call={call} connection={connection} quarantined={!!data.data?.recovery.quarantined}/></>}
     {page==='templates'&&<TemplatesSettings call={call} seedObjectRef={seedRef} draftRef={draftRef} quarantined={!!data.data?.recovery.quarantined} onClose={close}/>}
     {page==='policy'&&<PolicySettings call={call} openNativeModels={openNativeModels} onSaved={store.refresh}/>}
     {page==='recovery'&&<BackupSettings call={backup} onReleased={store.refresh} {...assistantOnly(data)?{onReview:review}:{}}/>}

@@ -8,6 +8,8 @@ import {CLUSTER_MAX_TARGETS,LEDGER_QUERY_DEFAULT_LIMIT,LEDGER_QUERY_MAX_LIMIT,MC
 import {archive,canonical,cap,compile,credentialIdentity,fail,gcArchivedReceipts,hash,object,readArchivedReceipt,scrub,seal,unseal} from './security.ts'
 import { mcpPlan,renderPlanArgs,type McpPlan,type PlanPurpose,type PlanJson,type PlanArgs } from './plan.ts'
 import {discoveryArgs,discoveryTools,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
+import {CredentialVault} from './credential-vault.ts'
+import {injectSecretsForWire,notifyAuthFailureIfMatched} from './secret-bypass.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
 export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>&Pick<OpsStore,'actionAuthority'>
@@ -336,7 +338,9 @@ export class Gateway {
  private domainClassifier:DomainClassifier|undefined
  private stopped=false
  private gcTimer:ReturnType<typeof setInterval>|undefined
+ readonly credentialVault:CredentialVault
  constructor(private db:Store,private home:string){
+   this.credentialVault=new CredentialVault(db,home)
    this.backfillLegacyCluskit2()
    this.runReceiptGc()
    this.gcTimer=setInterval(()=>this.runReceiptGc(),6*60*60*1000)
@@ -1994,7 +1998,20 @@ export class Gateway {
      claimed=true
      if(domains){live(wire.signal);assertGeneration();domains(client)}
      awaitingReply=true
-     const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
+     let wireArgs:unknown=args,injectedCredIds:string[]=[]
+     if(JSON.stringify(args??{}).includes('{{$secret:')||String(latest.input_schema_json??'').includes('"password"')){
+      const vault=this.credentialVault
+      let schemaObj:Record<string,unknown>|undefined
+      try{if(latest.input_schema_json)schemaObj=JSON.parse(String(latest.input_schema_json)) as Record<string,unknown>}catch{}
+      const inj=injectSecretsForWire(args,vault,schemaObj)
+      wireArgs=inj.wireArgs
+      injectedCredIds=inj.injectedCredIds
+      Object.assign(values,inj.scrubValues)
+     }
+     const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:wireArgs}},{signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
+     if(injectedCredIds.length&&result.isError===true){
+      notifyAuthFailureIfMatched(this.credentialVault,injectedCredIds,JSON.stringify(result))
+     }
      awaitingReply=false
      if(wire.pool.catalogVersion!==version)await this.checkedCatalog(q,client,wire.signal,values,q.toolName)
      this.guard(q,id,epoch,manual,semanticKey)

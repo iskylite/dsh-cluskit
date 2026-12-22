@@ -6,6 +6,7 @@ import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineReg
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
+import {DualModeSchedulePanel} from './dual-mode-schedule-panel.tsx'
 import './settings-discovery.css'
 
 const sources={inband_ssh:'带内 SSH',outband_redfish:'带外 Redfish',mcp_source:'联合发现（SSH 与 Redfish）'} satisfies Record<DiscoveryKind,string>
@@ -534,6 +535,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
        pageSize={10}
        paginationAriaLabel="定时计划分页"
       />}
+     <DualModeSchedulePanel call={call as never} connections={connections} disabled={disabled}/>
     </div>
    </div>}
   </div>

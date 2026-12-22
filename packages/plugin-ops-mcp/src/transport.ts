@@ -62,6 +62,9 @@ function matchHost(pattern:string,host:string):boolean{
  const regex=pattern.split('').map(c=>c==='*'?'.*':c==='?'?'.':/[A-Za-z0-9_:-]/.test(c)?c:'\\'+c).join('')
  return new RegExp('^'+regex+'$','i').test(host)
 }
+export async function verifySshHostKey(host:SshHost):Promise<(raw:Buffer)=>boolean>{
+ return verifier(host)
+}
 async function verifier(host:SshHost):Promise<(raw:Buffer)=>boolean>{
  if(host.fingerprint)return raw=>fingerprint(raw)===host.fingerprint
  // Only an explicit, stored hostKeyCheck:false skips host-key evidence; a missing

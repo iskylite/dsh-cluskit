@@ -8,17 +8,63 @@ export interface UiChangeEvent {
  at:number
 }
 
+export interface EphemeralProgressFrame{
+ key:string
+ taskId?:string
+ artifactId?:string
+ stageId?:string
+ step:string
+ transferredBytes:number
+ totalBytes:number
+ percent:number
+ speedBps:number
+ etaSec:number|null
+ at:number
+}
+
 /**
  * Lightweight backend change notification bus.
  * Every domain command emits an event upon durable commit; UiState exposes `uiChangeSeq`
  * so all frontend panels (chat cards, right dock, ledger, topology, charts, settings)
  * automatically refresh without needing a heavy WebSocket/SSE protocol.
+ *
+ * Also carries ephemeral 200ms transfer progress frames purely in memory (never written to SQLite).
  */
 export class UiChangeBus {
  private currentSeq=0
  private readonly history:UiChangeEvent[]=[]
  private readonly maxHistory=100
  private readonly listeners=new Set<(event:UiChangeEvent)=>void>()
+ private readonly progressMap=new Map<string,EphemeralProgressFrame>()
+ private readonly progressListeners=new Set<(frame:EphemeralProgressFrame)=>void>()
+
+ emitProgress(frame:EphemeralProgressFrame):void{
+  this.progressMap.set(frame.key,frame)
+  if(frame.step==='ready'||frame.step==='dedup_hit'||frame.step==='failed'||frame.step==='cancelled'){
+   // Keep terminal snapshot briefly for UI polling, prune oldest if map grows large.
+   if(this.progressMap.size>200){
+    const first=this.progressMap.keys().next().value
+    if(first!==undefined)this.progressMap.delete(first)
+   }
+  }
+  for(const fn of this.progressListeners){
+   try{fn(frame)}catch{}
+  }
+ }
+
+ getProgress(key:string):EphemeralProgressFrame|undefined{
+  return this.progressMap.get(key)
+ }
+
+ listActiveProgress(taskId?:string):EphemeralProgressFrame[]{
+  const all=[...this.progressMap.values()]
+  return taskId?all.filter(f=>f.taskId===taskId):all
+ }
+
+ subscribeProgress(fn:(frame:EphemeralProgressFrame)=>void):()=>void{
+  this.progressListeners.add(fn)
+  return ()=>{this.progressListeners.delete(fn)}
+ }
 
  seq():number{
   return this.currentSeq

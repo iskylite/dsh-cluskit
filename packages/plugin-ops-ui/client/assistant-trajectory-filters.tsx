@@ -22,12 +22,14 @@ export const activityModuleLabels: Record<ActivityModule, string> = {
   user: '用户消息', assistant: '主助手 L1', timer: '调度器', external: '外部感知',
   router: '意图路由', runtime: '策略护栏', worker: 'Worker / Subagent', tool: '内置工具', mcp: 'MCP 工具 / MCP 同步',
   watchdog: 'Watchdog 监控', analyst: '报错分析',
+  file: '文件附件', parse: '表格解析', stage: '远端投递',
 }
 /** 轨迹行内紧凑徽章：严格 ≤4 字，配合列宽锁定与省略防重影。 */
 export const activityModuleRowLabels: Record<ActivityModule, string> = {
   user: '用户', assistant: '主助手', timer: '定时', external: '感知',
   router: '路由', runtime: '护栏', worker: 'Worker', tool: '工具', mcp: 'MCP',
   watchdog: '监控 WD', analyst: '报错分析',
+  file: '文件', parse: '解析', stage: '投递',
 }
 export const activitySourceLabels: Record<ActivitySource, string> = {
   user: '用户对话', schedule: '定时巡检', external: '外部感知告警', system: '系统事件 / 远端回执', unknown: '未知来源',

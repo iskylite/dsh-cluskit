@@ -1,8 +1,8 @@
-# `docs/UI_V2` — 个人运维助手 V2 全量 30 张视觉与交互设计图集（`00–29`）
+# `docs/UI_V2` — 个人运维助手 V2 全量 33 张索引视觉与交互设计图集（`00–33`）
 
-本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 四大 UI Shell 模块化（`TaskDetailShell` / `A2UI Card Shell` / `EntityDetailShell` / `SettingsPageShell`）+ 在线热备份 `.tar.gz` 一键导入/导出 + `MatrixHeatmapView` & `RawLogViewer` 共享组件」** 全量重构并按相关性重排的 **30 张正式 SVG 设计原型（`00–29`，零断号、零 `TMP-*` 临时图）**。
+本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 四大 UI Shell 模块化（`TaskDetailShell` / `A2UI Card Shell` / `EntityDetailShell` / `SettingsPageShell`）+ 在线热备份 `.tar.gz` 一键导入/导出 + `MatrixHeatmapView` & `RawLogViewer` 共享组件」** 全量重构并按相关性重排的 **33 张正式索引 SVG 设计原型（不含未登记扩展图 `30`；零 `TMP-*` 临时图）**。
 
-> **100% 三方强一致声明**：本目录与 [《个人运维助手-V2架构与交互重构设计.md》](../个人运维助手-V2架构与交互重构设计.md)、[《V2补丁1》](../个人运维助手-V2补丁-任务详情重构与Watchdog异常诊断设计Patch.md)、[《V2补丁2》](../个人运维助手-V2补丁2-万卡规模容量、单任务闭环与交互统一设计Patch.md) 及前后端代码（`packages/plugin-ops-ui/`、`packages/plugin-ops-store/`、`packages/plugin-cluskit-ops/`）保持严格一致；旧目录 [`docs/UI`](../UI/README.md) 仅保留 V1 历史归档。
+> **100% 三方强一致声明**：本目录与 [《个人运维助手-V2架构与交互重构设计.md》](../个人运维助手-V2架构与交互重构设计.md)、[《V2补丁1》](../个人运维助手-V2补丁-任务详情重构与Watchdog异常诊断设计Patch.md)、[《V2补丁2》](../个人运维助手-V2补丁2-万卡规模容量、单任务闭环与交互统一设计Patch.md)、[《V2补丁3》](../个人运维助手-V2补丁3-双模定时任务、本地加密凭据库与台账层级认证设计Patch.md) 及前后端代码（`packages/plugin-ops-ui/`、`packages/plugin-ops-store/`、`packages/plugin-cluskit-ops/`）保持严格一致；旧目录 [`docs/UI`](../UI/README.md) 仅保留 V1 历史归档。
 
 ---
 
@@ -104,6 +104,15 @@
 | **`28`** | [28-architecture-context-and-sensing-flow.svg](28-architecture-context-and-sensing-flow.svg) | `1360 × 1184` | 原 `07`：系统架构与双源感知数据流全景 |
 | **`29`** | [29-v2-plain-language-copy-and-ia-spec.svg](29-v2-plain-language-copy-and-ia-spec.svg) | `1480 × 1184` | 原 `22`：V2 信息架构总览与人话文案词典 |
 
+### I. v0.0.8 Patch 3 增量设计（`30–33`）
+
+| 编号 | 原型文件 | 尺寸 | 来源 / 说明 |
+| :--- | :--- | :---: | :--- |
+| **`30`** | [30-file-upload-management-and-staging-progress.svg](30-file-upload-management-and-staging-progress.svg) | `2160 × 1860` | **`V2 补丁 3`**：Composer 待发态与静态前置校验（无上传进度）；对话内 A2UI 本地文件投递确认卡与 SFTP 3 步进度/秒传/失败卡；右栏 `TaskDetailShell` 任务文件清单；右栏独立「文件与暂存」管理 Tab；全局「轨迹」文件里程碑留痕与右栏「步骤详情」Tab |
+| **`31`** | [31-settings-dual-mode-scheduled-tasks.svg](31-settings-dual-mode-scheduled-tasks.svg) | `1520 × 1540` | **`V2 补丁 3`**：双模统一定时任务（`MCP 与能力开放` 下五 Tab 规范 + 模式 A/B 双模 + 统一触发周期组件/五格 Cron + S4 展开 10 个下拉与日历快捷态） |
+| **`32`** | [32-credential-vault-and-ledger-hierarchy.svg](32-credential-vault-and-ledger-hierarchy.svg) | `1520 × 1400` | **`V2 补丁 3`**：本地隐藏目录 AES-256-GCM 加密凭据库、编辑弹窗（含可选免密引导）、四级继承树、台账两独立认证列 + S4 展开 3 个下拉 |
+| **`33`** | [33-runtime-auth-card-and-secret-injection-flow.svg](33-runtime-auth-card-and-secret-injection-flow.svg) | `1520 × 1340` | **`V2 补丁 3`**：运行时认证补录 A2UI 卡（`waiting_auth` + `auth_failed` 熔断两态）、Secret Bypass 旁路注入时序 + S4 展开 2 个下拉 |
+
 ---
 
 ## 3. 全局交互跳转与深链矩阵（Entity Deep-Link）
@@ -116,6 +125,7 @@
 | 右栏「开始」页 / 顶栏 `···` | 点击 `统一资源台账` | 右栏 **`统一资源台账` Tab**（`20`） | 支持 `⛶` 全屏宽表、万卡拓扑聚合与模板预览 |
 | 压测 / 网络 / `runc` 卡片 | 点击 `[原始日志]` / `[⤢放大]` | **`RawLogViewer`** / **全屏浮窗**（`15–18`） | 读取 `run.log` 支持节点/轮次/搜索/换行/仅看错/复制/下载；无基线标注「无基线标准 · 仅实测」并显示 L1/L2/L3 能力来源 |
 | `轨迹` 列表行 / 任务详情失败节点 | 点击轨迹行或「查看报错详情 ›」 | 右栏独立 **`步骤详情` Tab**（`21 / 22`） | 标题置顶、入参去重、红框报错诊断，一键互跳任务详情 |
+| 消息气泡附件芯片 / 任务文件 / 轨迹「文件/投递」行 | 点击芯片 / `管理全部 ›` / 轨迹行 | 右栏独立 **`文件与暂存` Tab** / **`步骤详情` Tab**（`30`） | 活跃任务文件加锁禁删；轨迹仅记 5 类里程碑，`200ms` 进度帧走 `ui-change-bus` |
 | 对话内 Skill 提案卡 | 点击 `右栏详细对比 ›` | 右栏独立 **`Skill 评测对比` Tab**（`23`） | 并排 Diff + 离线沙箱验证三面联动 |
 | 设置入口 | 打开「Cluskit 运维」 | **`SettingsPageShell` 680px + 自然宽 Tab**（`24–27`） | 一键在线热备份导出/导入核验弹窗、`每日 03:00` 无截断、配置基线表含「包路径」列、备份卡片无跳号（`1 → 2 → 3`） |
 
