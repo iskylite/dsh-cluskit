@@ -111,7 +111,7 @@ it('recovers committed intake after the host provides cards without rerouting',a
  const h=await fixture(ctx=>{
   const inbox=ctx.cluskitDb.assistantInbox
   const {inputId}=inbox.admit({sessionId:'assistant',clientMessageId:'saved',content:'请执行配置检查 node:test'})
-  inbox.commit({sessionId:'assistant',requestKey:'saved',decisions:[{inputId,kind:'accept',title:'配置检查'}]})
+  inbox.commit({sessionId:'assistant',requestKey:'saved',decisions:[{inputId,kind:'accept',title:'配置检查',intakeKind:'config_check',targets:['node:test']}]})
  },undefined,false,false,ctx=>ctx.provide('cluskitUi',{cards:{offer}}))
  try{
   await h.host.admission.whenIdle()
@@ -189,7 +189,7 @@ it('does not use even a persisted search snapshot as the owner selection for a m
   const task=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id FROM tasks').get().id)
   h.setTarget(task);h.setMode('mixed')
   h.admit('mixed','查询当前任务；暂停这个任务；新建任务：只读整理报告');await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(3)
+  expect(h.sent).toHaveLength(4)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT control_intent FROM tasks WHERE id=?').get(task).control_intent)).toBe('run')
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_query_snapshots WHERE kind='search'").get().n)).toBe(1)
@@ -461,7 +461,7 @@ it('isolates an explicitly independent delegation on live apply and on crash rec
    if(!stored){h.setMode('business');h.setTarget('expired');h.admit('pause','暂停 A');h.admit('new','独立整理 B')}
    await h.host.admission.whenIdle()
    const db=h.ctx.cluskitDb
-   expect(h.sent).toHaveLength(stored?0:2)
+   expect(h.sent).toHaveLength(stored?0:3)
    expect(db.readTx((d:any)=>d.prepare('SELECT requirements FROM tasks').all())).toEqual([{requirements:'独立整理 B'}])
    expect(db.assistantInbox.pending('assistant')).toEqual([])
    expect(db.router.deferredInputIds('assistant')).toHaveLength(0)
@@ -523,7 +523,7 @@ it('requires the original owner task reference for mutations and never silently 
   }
   h.setMode('pause');h.admit('bound','请暂停任务',taskId);await h.host.admission.whenIdle()
   expect(db.readTx((d:any)=>d.prepare('SELECT control_intent,control_revision FROM tasks').all())).toEqual([{control_intent:'pause',control_revision:2}])
-  expect(h.sent).toHaveLength(6)
+  expect(h.sent).toHaveLength(10)
  }finally{await h.close()}
 },15_000)
 
@@ -940,5 +940,99 @@ it('defers with router_invalid_tool_arguments after bounded retries exhaust with
   expect(db.readTx((d:any)=>d.prepare('SELECT code FROM router_deferred_inputs WHERE released_at IS NULL').get())).toEqual({code:'router_invalid_tool_arguments'})
   expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM router_indeterminate_batches').get().n)).toBe(0)
   expect(db.readTx((d:any)=>d.prepare('SELECT state FROM router_model_charges ORDER BY rowid').all())).toEqual([{state:'known'},{state:'known'},{state:'known'}])
+ }finally{await h.close()}
+})
+
+it('narrows assistant_router_propose schema by lane (timeline vs referenced task)',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('accept');h.admit('seed-task','帮我检查清单');await h.host.admission.whenIdle()
+  const taskId=String(db.readTx((d:any)=>d.prepare('SELECT id FROM tasks').get().id))
+  const timelineTool=h.sent[0].tools.find((t:any)=>t.name==='assistant_router_propose')
+  const timelineIntentProps=timelineTool.parameters.properties.decisions.items.properties.intents.items.properties
+  expect(timelineIntentProps.kind.enum).not.toContain('attach')
+  expect(timelineIntentProps.kind.enum).not.toContain('revise')
+  expect(timelineIntentProps.kind.enum).not.toContain('control')
+  expect(timelineIntentProps).not.toHaveProperty('controlIntent')
+  expect(timelineIntentProps).not.toHaveProperty('requirements')
+
+  h.setMode('pause');h.setTarget(taskId);h.admit('ref-task','请暂停这个任务',taskId);await h.host.admission.whenIdle()
+  const refTool=h.sent[1].tools.find((t:any)=>t.name==='assistant_router_propose')
+  const refIntentProps=refTool.parameters.properties.decisions.items.properties.intents.items.properties
+  expect(refIntentProps.kind.enum).toEqual(expect.arrayContaining(['attach','revise','control']))
+  expect(refIntentProps).toHaveProperty('controlIntent')
+  expect(refIntentProps).toHaveProperty('requirements')
+ }finally{await h.close()}
+})
+
+it('self-corrects in the same turn when unreferenced timeline proposes attach then retries with accept',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('accept');h.admit('origin','这是项目规划好的清单，你分析导入台账');await h.host.admission.whenIdle()
+  const originTaskId=String(db.readTx((d:any)=>d.prepare('SELECT id FROM tasks').get().id))
+  let step=0
+  let rejectedPayload:any
+  h.setRouterHandler(async function*(o:any){
+   step++
+   const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
+   const parsed=JSON.parse(user.content[0].text),payload=parsed.frozenBatch??parsed,input=payload.inputs[0]
+   const toolMsg=o.messages.slice(o.messages.indexOf(user)+1).find((m:any)=>m.role==='tool')
+   if(toolMsg)rejectedPayload=JSON.parse(toolMsg.content[0].text)
+   const intent=step===1
+    ?{kind:'attach',quote:input.content,taskId:originTaskId,expectedRevision:1,expectedControlRevision:1}
+    :{kind:'accept',quote:input.content,title:'查看表头信息'}
+   const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[intent]}]})
+   const id='self-correct-'+step
+   yield {type:'block-start',index:0,blockType:'tool-call'}
+   yield {type:'tool-call-delta',index:0,id,name:'assistant_router_propose',argumentsDelta:raw}
+   yield {type:'block-end',index:0,block:{type:'tool-call',id,name:'assistant_router_propose',arguments:raw}}
+   yield {type:'usage',usage:{inputTokens:100,outputTokens:20}}
+   yield {type:'finish',reason:{kind:'tool-calls'}}
+  })
+  h.admit('followup-header','你把表头发出来我看下')
+  await h.host.admission.whenIdle()
+  expect(step).toBe(2)
+  expect(rejectedPayload).toMatchObject({stored:false,rejected:true,code:'reference_task_required'})
+  const tasks=db.readTx((d:any)=>d.prepare('SELECT id,title FROM tasks ORDER BY created_at').all())
+  expect(tasks).toHaveLength(2)
+  expect(tasks[0].id).toBe(originTaskId)
+  expect(tasks[1].title).toBe('查看表头信息')
+  expect(db.assistantInbox.timeline('assistant').at(-1)?.content).not.toContain('你要处理哪项任务')
+ }finally{await h.close()}
+})
+
+it('auto-enriches minimal answer intents containing only questionId from pendingQuestions manifest',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('accept');h.admit('import-list','分析并导入清单');await h.host.admission.whenIdle()
+  const runtime=db.runtime!
+  const claim=runtime.claimNext({maxActive:1})!
+  expect(claim).toBeDefined()
+  for(const delivery of runtime.deliveries(claim)){if(delivery.state==='pending')runtime.markDelivered(claim,delivery.messageId,2);if(delivery.state!=='included')runtime.markIncluded(claim,delivery.messageId,1)}
+  const stored=runtime.storeResult(claim,'ask-col',{kind:'waiting',summary:'请确认列名',question:{prompt:'哪个 Sheet？'}})
+  runtime.applyResult(stored.resultId)
+  runtime.endAssignment(claim)
+  const q=runtime.questions('assistant')[0]!
+  expect(q.state).toBe('pending')
+
+  h.setRouterHandler(async function*(o:any){
+   const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
+   const parsed=JSON.parse(user.content[0].text),payload=parsed.frozenBatch??parsed,input=payload.inputs[0]
+   expect(payload.pendingQuestions).toEqual(expect.arrayContaining([expect.objectContaining({questionId:q.questionId,taskId:q.taskId})]))
+   const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'answer',quote:input.content,questionId:q.questionId}]}]})
+   const id='minimal-answer'
+   yield {type:'block-start',index:0,blockType:'tool-call'}
+   yield {type:'tool-call-delta',index:0,id,name:'assistant_router_propose',argumentsDelta:raw}
+   yield {type:'block-end',index:0,block:{type:'tool-call',id,name:'assistant_router_propose',arguments:raw}}
+   yield {type:'usage',usage:{inputTokens:100,outputTokens:20}}
+   yield {type:'finish',reason:{kind:'tool-calls'}}
+  })
+  h.admit('answer-sheet','bf3')
+  await h.host.admission.whenIdle()
+  expect(runtime.questions('assistant')[0]!.state).toBe('answered')
+  expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining('答复已保存')})
  }finally{await h.close()}
 })

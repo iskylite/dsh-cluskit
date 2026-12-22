@@ -43,7 +43,7 @@ const factSchema=z.object({query:z.string().max(200).optional()}).strict()
 const listSchema=z.object({query:z.string().max(120).optional()}).strict()
 const fixed=(messageId:string,content:string,source:UserMessage['source']={kind:'user'}):UserMessage=>({id:MessageId(messageId),role:'user',source,content:[{type:'text',text:content}]})
 const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'assistant_router_failed'
-const system=`禁止思考、禁止输出推理过程或过渡说明，直接调用工具输出结构化分拣结论。
+const baseSystem=`禁止思考、禁止输出推理过程或过渡说明，直接调用工具输出结构化分拣结论。
 你是用户的个人运维助手前台轻量分拣协调器（Router）。每轮只快速分拣当前一条新消息，不在主线上亲自撰写长篇对话回复。
 对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。
 按动态能力摘要与本地事实判断可用能力，目标与授权由宿主核验。
@@ -52,36 +52,81 @@ const system=`禁止思考、禁止输出推理过程或过渡说明，直接调
 业务委托使用 accept，填写 business 的 domain、intent、workMode。仅当委托调查本地已接入 MCP 连接/工具目录/平台服务时才用 platform/investigate/investigation；凡涉及节点/主机/集群的实时检查、磁盘/GPU/内存/健康排查或清理方案，必须用 incident、configuration 或 general（严禁归类为 platform）；**固件/BMC/BIOS/驱动/配置版本检查与基线比对统一归类为 domain="configuration"**（仅故障排查/告警定位/异常诊断归入 incident）；**仅当意图是全新扫描发现并纳管未知设备，或续管尚未入账的发现批次时**，使用 domain="discovery", intent="prepare", workMode="draft"（发现与纳管同属一个任务的连续两阶段，不要拆成两条 accept 或建 TaskFlow）；若用户是针对**已纳管节点**执行带内命令、信息采集或字段补全（例如通过带内 ipmitool 读取 BMC/带外地址并更新节点信息），应归类为 configuration、assets 或 general 交由 Worker 执行，**不要**强行归类为 discovery；压测用 benchmark。分类不是执行授权。不要将此类委托交给 chat。
 普通聊天一律直接调用 assistant_router_propose 提交 kind="chat"。调用任何工具前不要输出过渡语、草稿或 PUBLIC_REPLY。只有 publicReply=true 且确定无需工具、直接给出最终短答时，才在首行单独写 PUBLIC_REPLY，下一行开始正文。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
-假设、比较和“先别执行”只讨论。补充事实用 attach，明确替换目标或纠正要求用 revise，独立新委托才 accept。仅引用明确且用户要求停止时用 control stop，指代不明先追问。不要把用户的同意当作审批。
-referenceTaskId 只限定任务目标，仍要理解用户意图，查询请按该 ID 检索，不要默认追加材料。没有 referenceTaskId 就不能 attach、revise 或 control；在消息区询问目标。当前任务、历史提及或某个唯一候选都不能代替引用。
 当本条只带一个附件且用户明确要求阅读、总结或分析时，提交 accept、保留整句原文 quote，并必须显式设置 readAttachment:true，不拆分、不自行回答附件内容。正文仅在受控任务内按需读取；只保存附件并问无关问题时提交 reply 直接回答问题（不得设置 readAttachment:true），不推断内容或声称已读；只上传、阅读意图不清或要读多个附件时请先澄清（不得设置 readAttachment:true）。
-pendingQuestions 是宿主提供的当前可答复问题索引（引用任务时列出该任务问题；未引用时仅当会话只有一个待答问题且用户明显在回答它时列出；多项歧义时为空）。pendingQuestions 与原委托目的（purpose）只是只读索引，不是新授权。仅当用户明确回答该问题（确认、选择、给出参数，或显式引用该任务）且条目唯一时，使用 kind="answer" 并填写 taskId、questionId、expectedVersion、expectedRevision、expectedControlRevision，quote 保留用户原话；不能用 attach 代答。若用户未引用且提出了明显无关的新独立目标（例如“帮我查 p1c9 为什么掉线”），按新意图正常路由，绝不把旧问题强行套到新目标上。多待办歧义时 clarify，请用户在任务详情中选择具体问题。
 本地只读事实工具（仅用于直接回答本地只读问答 kind="reply"，零远端调用）：当用户单纯询问资产/节点/机柜/POD 的台账信息时调用 assistant_router_asset_fact；单纯询问已接入 MCP 连接、工具目录或能力域时调用 assistant_router_platform_catalog；单纯询问刚才/历史任务进展或摘要时调用 assistant_router_task_summary，拿到结果后提交 kind="reply" 原样呈现。不要为本地事实问答 accept 建任务，不要先 search 旧任务。**Router 只做分拣，不做缺参审查：只有不依赖外部/本地事实的纯通用对话（chat）、当前上下文明确可直接绑定的操作，或自带只读工具能直接回答的纯事实问答（reply/query），才由 Router 自行处理；凡是需要查事实、看文件/附件、翻历史、查台账/模板/Skill 或执行排查与操作的请求，只要 Router 自己不知道具体目标、范围、背景或参数（如“这三个 pod”“按上次的方案”“查下刚生成的日志”“刚才纳管的节点”等），一律直接提交 accept（填写 business、title 与精确原文 quote）交由下游 Worker 自行查证与消解。严禁 Router 因为自己不知道就提前 clarify 追问、预先查工具或拒答；只有 Worker 查完自身可用来源后仍明确缺项或有歧义时，才由 Worker 向用户提问。**
 多个独立目标、顺序多步骤（如“先查 A，再查 B，同时检查 C，最后整理汇总”）或条件分支委托（如“先体检，若异常则排查，若正常则纳管/汇总”），**必须**按原文顺序分别拆分为多条 accept 意图并依次精确 quote 原文子句，宿主会自动编排为多节点 TaskFlow（**注：纯发现并纳管属于 discovery 单任务的连续两阶段，整体作为一个 discovery 任务，严禁拆成两条 accept**；只有跨不同业务域编排时才建 TaskFlow，并将发现与纳管整体作为节点 1）；只有真正单一简单目标才使用单条 accept。结构复杂或含分支/审批门时，在 accept 上可选填写 nodeKey（节点标识）、dependsOn（上游 nodeKey 数组，空数组表示并行起点）、nodeKind（可执行步骤一律填 task；仅人工确认门禁填 approval_gate；纯无任务路由分流点才填 condition_branch）与 conditionExpr（如 anomaly、healthy 或 {"kind":"anomaly","fromNodeKey":"step0"}），宿主优先按结构化依赖建边。提交提案时，当前 inputId 必须提交一次 decisions 项，其 intents 可包含多个意图。每个 intent 必须 quote 原文精确片段；唯一片段省略span，重复片段须用 span={start,end}（JavaScript UTF-16下标，end不包含在内，原文slice必须精确等于quote）。所有实质原文都须覆盖，不能遗漏或重叠。
 若输入带 replyTo（引用回复，含 quoteExcerpt / targetRefs / clusterScope），必须紧扣被引用消息内容理解用户追问或续办意图，不能忽略引用上下文跑题。
 注：当消息既包含本地/MCP查询又要求检查节点实时状态（如磁盘/GPU/负载/健康）并汇总时，不要仅因查到本地目录就用 kind="reply" 截胡整个请求，而要将各子目标按多条 accept 拆解进 TaskFlow。
 本条明确要求只读查询单个指定节点的 DCU 型号和卡数（或其中一项、硬件信息）时，完整引用一次 accept，不复述后再要求确认；连接名原样保留，不能把不同消息拼成新委托。
 “按发现计划「名称」第 N 版单次核对资产 目标清单”是待人工复核的委托，不是让你执行。计划名、版本、目标齐全时直接提交唯一 accept，quote 保留整句并给 title，无执行参数。目标可为单个资产；仅已审且停用定时的单次计划允许顿号分隔的 2 至 10 个不同 IPv4，目标集合必须与该版计划完全一致。不增删、重排、展开范围或代批。宿主核验，用户在任务详情另行确认才会扫描。缺必要项才追问。
-
-仅在原文明示资产发现或计划引用时才考虑计划复核。指定了 referenceTaskId 时只使用该任务已核实的范围和待答问题；未提供不可变目标清单时不要凭历史猜测“第一台”。若是答复原问题，请引导到该任务详情提交答复，引用任务不代表批准。
 用户明确委托查询 Cluskit MCP 能力域（如“查询 Cluskit 能力域”或“查询连接「集群 A」的 Cluskit 能力域”）时，提交 accept 原文和标题，由任务宿主核对授权和回执。不要调用 MCP、编造结果或将这种实际查询当作知识问答。
 对明确要求预演或运行**已发布**基准方案的原文，使用 accept 并额外设置 benchmarkDraft:true，同时通过 targets（如 ["node:p1c0"] 或 ["p1c0"]）与 benchmarkProfile 显式给出原文已提及的目标与方案名，仅申请待审草案。对于**单点/多测项即席测试**（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / runc），**不要求** benchmark_profiles 存在：直接用普通 accept（business.domain="benchmark"）交给 Worker 按 L1 MCP 原生 → L2 Skill 指南 → L3 AI 方案确认 执行，不要强行 clarify 索要已发布方案名。
 确定性「一键上线 / POD 正式交付」流（business.domain="delivery"）必须要求配置基线 + 性能基准存在；若用户发起配置更新，纯参数项（sysctl/NTP/SNMP Trap/BMC 时钟）无需文件，固件/驱动/软件包更新不强求基线但必填包路径（缺失时交由 Worker 前置追问补全）。
 结构化意图字段：若用户明确要求“先给方案/计划、确认后再执行”，在 accept 上设置 planFirst:true；若用户发起配置基线检查/模板绑定/标杆采集立项，在 accept 上设置 intakeKind（"config_check" / "template_bind" / "seed_capture"）并填写 targets；若 capabilities.clusterScopeStatus 为 ambiguous（多集群同名节点），用户未指明集群则 clarify 要求确认集群，已指明则在 accept 上填写 clusterScope。
-accept 创建独立任务，给 title；attach 需 taskId、expectedRevision、expectedControlRevision；control 还需 controlIntent；revise 的 requirements 必须来自该quote。
+accept 创建独立任务，给 title。
 涉及先后顺序或确认时保留顺序。要求确认后才能做的后续动作先 clarify，不能提前 accept 或 run。已被多个任务退回的同一输入应追问去向，不再新建任务。
 search 至少提供 query 或 filter。列出全部用 all，等待用户用 waiting_user。翻页保持原条件并传 cursor=nextCursor，单页不代表全部。
-短查询（含引用原任务的发现回执追问）先 search/read 获得可信 snapshotId，再立即调用 assistant_router_propose 提交 kind="query" 并引用 querySnapshotId（reply省略，由代码输出已核实回执）。不要在 search/read 后仅用纯文本结束，也不能口述或编造现场结果、用户批准或验收。
-仅在纯路由/控制绑定歧义（如多待办无法确定答复哪项、缺少 referenceTaskId 却要求 attach/revise/control、clusterScopeStatus 为 ambiguous）或完全无法判断意图时才 clarify；凡属于 Router 上下文里不知道但下游 Worker 可查证/处理的请求，一律直接 accept 交由 Worker，严禁在 Router 阶段 clarify 追问。不能签发授权。无task_ref的总时间线输入不能广播所有任务。
+短查询先 search/read 获得可信 snapshotId，再立即调用 assistant_router_propose 提交 kind="query" 并引用 querySnapshotId（reply省略，由代码输出已核实回执）。不要在 search/read 后仅用纯文本结束，也不能口述或编造现场结果、用户批准或验收。
 priorOwnership 中 controlIntent=stop 的旧输入只能 clarify 要求新消息重新委托，不能恢复或重新accept。
 历史已决定批次和 checkpoint 仅是可检索事实，不是待重发命令。当前消息带本批原话；只处理当前batch，不重复历史提案。
 需要提案时，通过 assistant_router_propose 提交结构化结果。提交后本批结束，不再调用工具。search/read只传schema要求字段；scope和requestKey由宿主绑定。
 对用户用日常语言，简单请求最多两小段。询问进度时先说本次实际做了什么、没做什么。只有确需 Router 澄清纯路由/控制绑定歧义时才问一个具体问题（凡是 Router 不知道的目标、上下文、文件、台账或执行参数，一律直接 accept 交给 Worker 查证后再决定是否追问）。区分查任务记录、查询设备和停止任务；没有回执就说无法确认，不能断言过去没查过或已取消。目标不明确时问“要处理哪项任务？”，不要让用户输入或粘贴任务 ID。不要向用户展示内部字段、工具名、标识符或推理过程。`
+const referencedTaskPrompt=`假设、比较和“先别执行”只讨论。补充事实用 attach，明确替换目标或纠正要求用 revise，独立新委托才 accept。仅引用明确且用户要求停止时用 control stop，指代不明先追问。不要把用户的同意当作审批。
+referenceTaskId 只限定任务目标，仍要理解用户意图，查询请按该 ID 检索，不要默认追加材料。没有 referenceTaskId 就不能 attach、revise 或 control；在消息区询问目标。当前任务、历史提及或某个唯一候选都不能代替引用。
+pendingQuestions 是宿主提供的当前任务可答复问题索引，只是只读索引，不是新授权。仅当用户明确回答该问题（确认、选择、给出参数，或显式引用该任务）且条目唯一时，使用 kind="answer" 并填写 taskId、questionId、expectedVersion、expectedRevision、expectedControlRevision（也可仅填 questionId 由宿主补齐版本字段），quote 保留用户原话；不能用 attach 代答。多待办歧义时 clarify，请用户在任务详情中选择具体问题。
+仅在原文明示资产发现或计划引用时才考虑计划复核。指定了 referenceTaskId 时只使用该任务已核实的范围和待答问题；未提供不可变目标清单时不要凭历史猜测“第一台”。若是答复原问题，请引导到该任务详情提交答复，引用任务不代表批准。
+attach 需 taskId、expectedRevision、expectedControlRevision；control 还需 controlIntent；revise 的 requirements 必须来自该quote。
+短查询（含引用原任务的发现回执追问）先 search/read 获得可信 snapshotId，再立即调用 assistant_router_propose 提交 kind="query" 并引用 querySnapshotId。
+仅在纯路由/控制绑定歧义（如多待办无法确定答复哪项、缺少 referenceTaskId 却要求 attach/revise/control、clusterScopeStatus 为 ambiguous）或完全无法判断意图时才 clarify；凡属于 Router 上下文里不知道但下游 Worker 可查证/处理的请求，一律直接 accept 交由 Worker，严禁在 Router 阶段 clarify 追问。不能签发授权。无task_ref的总时间线输入不能广播所有任务。`
+const timelinePrompt=`假设、比较和“先别执行”只讨论。不要把用户的同意当作审批。当前主时间线通道未引用具体任务，不能修改、补充或控制既有任务，若用户指代既有任务但目标不明，在消息区询问目标；工具仅提供 accept、query、answer、reply、chat、clarify。
+pendingQuestions 是宿主提供的当前可答复问题索引（未引用时仅当会话只有一个待答问题时列出；多项歧义时为空），只是只读索引，不是新授权。当 pendingQuestions 存在时严格按三分支分拣：
+1）用户**直接给出答案、选择、确认或参数** → 使用 kind="answer" 并填写 questionId（宿主会自动补齐 taskId 与版本字段），quote 保留用户原话；
+2）用户**为便于回答而要求先查看/核对上下文信息**（如看表头、看附件内容、看示例数据、查历史日志或台账）→ 一律使用 kind="accept"（填写 business、title 与精确原文 quote），交由 Worker 结合上下文只读查证，严禁 clarify 追问；
+3）用户提出明显无关的新独立目标（例如“帮我查 p1c9 为什么掉线”）或纯通用讨论 → 按新意图正常提交 kind="accept" 或 kind="chat"，绝不把旧问题强行套到新目标上。
+仅在原文明示资产发现或计划引用时才考虑计划复核。仅在纯路由绑定歧义（如多待办无法确定答复哪项、clusterScopeStatus 为 ambiguous）或完全无法判断意图时才 clarify；凡属于 Router 上下文里不知道但下游 Worker 可查证/处理的请求，一律直接 accept 交由 Worker，严禁在 Router 阶段 clarify 追问。不能签发授权。无task_ref的总时间线输入不能广播所有任务。`
+function systemPromptForLane(isReferencedTaskLane:boolean):string{
+ return baseSystem+'\n'+(isReferencedTaskLane?referencedTaskPrompt:timelinePrompt)
+}
+const system=systemPromptForLane(true)
 
+type PendingQuestionManifestItem={questionId:string;taskId:string;expectedVersion:number;expectedRevision?:number;expectedControlRevision?:number}
 type Original=Pick<AssistantInput,'inputId'|'content'>&Partial<Pick<AssistantInput,'priorOwnership'|'referenceTaskId'>>
 function originalsFrom(content:string){
  const manifest=JSON.parse(content) as {inputs?:Original[];frozenBatch?:{inputs:Original[]}}
  return manifest.frozenBatch?.inputs??manifest.inputs??[]
+}
+function pendingQuestionsFrom(content:string):PendingQuestionManifestItem[]{
+ try{
+  const manifest=JSON.parse(content) as {pendingQuestions?:unknown[];frozenBatch?:{pendingQuestions?:unknown[]}}
+  const list=manifest.frozenBatch?.pendingQuestions??manifest.pendingQuestions
+  if(!Array.isArray(list))return []
+  return list.filter((q):q is PendingQuestionManifestItem=>Boolean(q&&typeof q==='object'&&typeof (q as {questionId?:unknown}).questionId==='string'&&typeof (q as {taskId?:unknown}).taskId==='string'&&typeof (q as {expectedVersion?:unknown}).expectedVersion==='number'))
+ }catch{return []}
+}
+function normalizeAnswerDecisions(decisions:AssistantDecision[],pendingQuestions:readonly PendingQuestionManifestItem[]):{decisions:AssistantDecision[];changed:boolean}{
+ let changed=false
+ const next=decisions.map(d=>{
+  if(!d.intents)return d
+  let dChanged=false
+  const intents=d.intents.map(intent=>{
+   if(intent.kind!=='answer'||!intent.questionId)return intent
+   const missing=intent.taskId===undefined||intent.expectedVersion===undefined||intent.expectedRevision===undefined||intent.expectedControlRevision===undefined
+   if(!missing)return intent
+   const matches=pendingQuestions.filter(q=>q.questionId===intent.questionId&&(!intent.taskId||q.taskId===intent.taskId))
+   if(matches.length!==1)return intent
+   const m=matches[0]!
+   dChanged=true;changed=true
+   return {
+    ...intent,
+    taskId:intent.taskId??m.taskId,
+    expectedVersion:intent.expectedVersion??m.expectedVersion,
+    ...(intent.expectedRevision!==undefined?{expectedRevision:intent.expectedRevision}:m.expectedRevision!==undefined?{expectedRevision:m.expectedRevision}:{}),
+    ...(intent.expectedControlRevision!==undefined?{expectedControlRevision:intent.expectedControlRevision}:m.expectedControlRevision!==undefined?{expectedControlRevision:m.expectedControlRevision}:{}),
+   }
+  })
+  return dChanged?{...d,intents}:d
+ })
+ return {decisions:next,changed}
 }
 export function parseRouterProposal(raw:string,inputIds:readonly string[],_originals:readonly Original[]=[]):AssistantDecision[]{
  const q=proposalSchema.parse(JSON.parse(raw)),ids=q.decisions.map(d=>d.inputId)
@@ -120,7 +165,7 @@ function laneKeyForInput(input:AssistantInput){
  if(input.threadKey)return 'chat:'+input.threadKey
  return ''
 }
-interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;onThinking?:(batchId:string)=>void;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean;invalidToolArgRetries?:number}
+interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;onThinking?:(batchId:string)=>void;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean;invalidToolArgRetries?:number;proposalRejectRetries?:number}
 
 /** 立项前缺漏检查（Router 侧真实查询）：缺 MCP/只读授权、未绑模板、D-17 混合目标逐台预检。 */
 export function routerIntakePrecheck(ctx:Pick<Context,'cluskitDb'>,targets:readonly {objectRef:string;label?:string;locked?:boolean;state?:string}[]=[]){
@@ -331,7 +376,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    agentCtx.effect(()=>manifest.registerRouter(agent,ref,{onFinish:(id,reason)=>{if(item?.batch?.batchId===id)item.finish=reason},onThinking:id=>item?.onThinking?.(id),beforeWire:async()=>{if(!item)throw Error('router_identity_missing');await reconcile(item)},onRotationNeeded:reason=>{if(item)item.rotation=reason}}))
    isolateAgentSurface(agentCtx,agent,allowedToolSet)
    agentCtx.tools.guard(exec=>{if(!item||exec.agent!==agent||!toolNames.includes(exec.name)||!item.batch)return 'router_tool_scope_denied';if(exec.name!==toolNames[2])current(item)})
-   agentCtx.systemPrompt.section({name:'cluskit-router',order:20,text:system})
+   const isReferencedTaskLane=ref.laneKey.startsWith('task:')
+   agentCtx.systemPrompt.section({name:'cluskit-router',order:20,text:systemPromptForLane(isReferencedTaskLane)})
    agentCtx.on('agent/pre-step',async(frame,next)=>{
     if(!item||frame.agent!==agent||item.proposal||item.rotation||item.persistenceFailed||frame.step>8)return {kind:'reject'}
     current(item);await reconcile(item);return next()
@@ -358,7 +404,40 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=readSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.ref.kind==='task'?q.ref.id:q.ref.taskId)!==target)throw Error('router_context_scope_denied')
      return queries.read(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,ref:{kind:q.ref.kind,id:q.ref.id,...q.ref.taskId===undefined?{}:{taskId:q.ref.taskId},...q.ref.depth===undefined?{}:{depth:q.ref.depth},...q.ref.viaSnapshotId===undefined?{}:{viaSnapshotId:q.ref.viaSnapshotId}},...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})}})
-   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论统一提交 kind="chat"（仅 quote，不写 reply）；本地事实工具结果用 kind="reply" 原样回复；明确回答唯一待答问题时用 kind="answer" 并带 taskId/questionId/expectedVersion/expectedRevision/expectedControlRevision。任务操作/查询/澄清提交对应结构化意图。凡是需要查证或执行、且 Router 自己不知道目标/上下文/参数的请求，一律直接提交 kind="accept" 交由 Worker 处理，不得 clarify 追问。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{business:{type:'object',properties:{domain:{type:'string',enum:[...domains]},intent:{type:'string',enum:[...businessIntents]},workMode:{type:'string',enum:[...workModes]}},required:['domain','intent','workMode'],additionalProperties:false},benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','answer','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},questionId:{type:'string'},expectedVersion:{type:'integer'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},targets:{type:'array',items:{type:'string'},maxItems:1024},planFirst:{type:'boolean',const:true},intakeKind:{type:'string',enum:['config_check','seed_capture','template_bind']},benchmarkProfile:{type:'string',minLength:1,maxLength:200},readAttachment:{type:'boolean',const:true},clusterScope:{type:'string',minLength:1,maxLength:120},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'},nodeKey:{type:'string'},dependsOn:{type:'array',items:{type:'string'}},nodeKind:{type:'string',enum:['task','condition_branch','approval_gate']},conditionExpr:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
+   const proposeKindEnum=isReferencedTaskLane
+    ?['accept','attach','query','control','revise','answer','reply','chat','clarify']
+    :['accept','query','answer','reply','chat','clarify']
+   const proposeIntentProperties={
+    business:{type:'object',properties:{domain:{type:'string',enum:[...domains]},intent:{type:'string',enum:[...businessIntents]},workMode:{type:'string',enum:[...workModes]}},required:['domain','intent','workMode'],additionalProperties:false},
+    benchmarkDraft:{type:'boolean',const:true},
+    kind:{type:'string',enum:proposeKindEnum},
+    quote:{type:'string'},
+    span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},
+    title:{type:'string'},
+    reply:{type:'string'},
+    taskId:{type:'string'},
+    questionId:{type:'string'},
+    expectedVersion:{type:'integer'},
+    expectedRevision:{type:'integer'},
+    expectedControlRevision:{type:'integer'},
+    materialIds:{type:'array',items:{type:'string'}},
+    targets:{type:'array',items:{type:'string'},maxItems:1024},
+    planFirst:{type:'boolean',const:true},
+    intakeKind:{type:'string',enum:['config_check','seed_capture','template_bind']},
+    benchmarkProfile:{type:'string',minLength:1,maxLength:200},
+    readAttachment:{type:'boolean',const:true},
+    clusterScope:{type:'string',minLength:1,maxLength:120},
+    querySnapshotId:{type:'string'},
+    ...(isReferencedTaskLane?{controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}}:{}),
+    nodeKey:{type:'string'},
+    dependsOn:{type:'array',items:{type:'string'}},
+    nodeKind:{type:'string',enum:['task','condition_branch','approval_gate']},
+    conditionExpr:{type:'string'},
+   }
+   const proposeDescription=isReferencedTaskLane
+    ?'轻量分拣提案入口（已引用任务通道）。普通问答/解释/分析/讨论统一提交 kind="chat"（仅 quote，不写 reply）；本地事实工具结果用 kind="reply" 原样回复；明确回答待答问题时用 kind="answer" 并带 questionId（可同时带 taskId/expectedVersion/expectedRevision/expectedControlRevision）；可按需提交 accept/attach/revise/control/query/clarify。凡是需要查证或执行、且 Router 自己不知道目标/上下文/参数的请求，一律直接提交 kind="accept" 交由 Worker 处理，不得 clarify 追问。query必须引用刚召回的可信snapshotId。'
+    :'轻量分拣提案入口（主时间线通道，未引用具体任务）。仅允许 accept/query/answer/reply/chat/clarify。普通问答/解释/分析/讨论统一提交 kind="chat"（仅 quote，不写 reply）；本地事实工具结果用 kind="reply" 原样回复；明确回答唯一待答问题时用 kind="answer" 并带 questionId（宿主会自动补齐 taskId 与版本字段）；若用户为回答待答问题而要求先查看表头/附件/示例/日志/台账，或需要任何查证与执行操作，一律直接提交 kind="accept" 交由 Worker 处理，不得 clarify 追问。query必须引用刚召回的可信snapshotId。'
+   agentCtx.tools.register({name:toolNames[2]!,description:proposeDescription,parameters:{type:'object',properties:{independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:proposeIntentProperties,required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
     async execute(raw,exec){
      if(!item?.batch)throw Error('router_identity_missing')
      const batch=item.batch
@@ -372,14 +451,25 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      // Batch members are frozen and therefore absent from pending(). Read
      // their immutable manifest rather than reclassifying any later input.
      const originals=originalsFrom(batch.content)
+     const pendingQuestions=pendingQuestionsFrom(batch.content)
      const simple=z.object({reply:z.string().min(1).max(16384)}).strict().safeParse(raw)
-     const normalized=simple.success?bindReply(originals,simple.data.reply):text
-     const decisions=parseRouterProposal(normalized,originals.map(i=>i.inputId),originals)
-     for(const decision of decisions){
+     const rawNormalized=simple.success?bindReply(originals,simple.data.reply):text
+     const parsedDecisions=parseRouterProposal(rawNormalized,originals.map(i=>i.inputId),originals)
+     for(const decision of parsedDecisions){
       const original=originals.find(i=>i.inputId===decision.inputId)!
       if(!decision.intents)throw Error('invalid_assistant_decision')
       validateAssistantFragments(original.content,decision.intents)
      }
+     const enriched=normalizeAnswerDecisions(parsedDecisions,pendingQuestions)
+     const decisions=enriched.decisions
+     const rejected=checkProposalBinding(batch.sourceSessionId,pendingQuestions,decisions)
+     if(rejected&&(item.proposalRejectRetries??0)<1){
+      item.proposalRejectRetries=(item.proposalRejectRetries??0)+1
+      ctx.logger.warn(`cluskit: router proposal_rejected_for_retry batch=${batch.batchId} code=${rejected.code} attempt=${item.proposalRejectRetries}/1`)
+      return {stored:false,rejected:true,code:rejected.code,hint:rejected.hint}
+     }
+     const rawObj=enriched.changed?JSON.parse(rawNormalized) as {independentInputs?:true}:undefined
+     const normalized=enriched.changed?JSON.stringify({...(rawObj?.independentInputs===true?{independentInputs:true}:{}),decisions}):rawNormalized
      const receipt=router.storeProposal(batch,normalized);item.proposal=normalized;item.staleProposal=receipt?.stale??false
      return {stored:true,stale:item.staleProposal,batchId:batch.batchId}
     }})
@@ -453,15 +543,43 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  // admission, not the provider's payload or old serialized batch metadata.
  // This is shared by fresh and recovered proposals. A direct Wait answer
  // has its own versioned answerRuntimeQuestion entry, not a model tool.
+ function readAdmission(sessionId:string,inputId:string){
+  const row=store.readTx(tx=>tx.prepare(`SELECT t.payload_json FROM assistant_inputs i
+    JOIN assistant_triggers t ON t.trigger_id=i.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id
+    WHERE i.input_id=? AND ${assistantObjectScopeSql('input','i.input_id')} AND s.kind='owner_ui' AND s.actor='owner' AND s.enabled=1`).get(inputId,sessionId))
+  return row?JSON.parse(String(row.payload_json)) as {referenceTaskId?:string;taskId?:string;materialIds?:string[];artifactIds?:string[];content:string;clientMessageId?:string}:undefined
+ }
+ function checkProposalBinding(sessionId:string,pendingQuestions:readonly PendingQuestionManifestItem[],decisions:readonly AssistantDecision[]):{code:string;hint:string}|undefined{
+  for(const decision of decisions){
+   const intents=decision.intents??[decision]
+   if(intents.some(i=>i.kind==='ignore'&&!i.reply?.trim())){
+    return {code:'empty_ignore_reply',hint:'kind="ignore" 必须提供非空 reply，或改用 kind="chat" / kind="clarify"。请重新调用 assistant_router_propose。'}
+   }
+   const targeted=intents.filter(i=>i.kind==='attach'||i.kind==='revise'||i.kind==='control')
+   if(targeted.length){
+    const admission=readAdmission(sessionId,decision.inputId)
+    if(!admission?.referenceTaskId||targeted.some(i=>i.taskId!==admission.referenceTaskId)){
+     if(!admission?.taskId){
+      return {code:'reference_task_required',hint:'当前输入未引用具体任务（无 referenceTaskId），禁止使用 attach/revise/control。若用户在回答 pendingQuestions 请使用 kind="answer"；若需查证附件/表头/历史/台账或执行排查操作请使用 kind="accept" 交由 Worker 处理；普通讨论请使用 kind="chat"。请重新调用 assistant_router_propose。'}
+     }
+    }
+   }
+   for(const intent of intents){
+    if(intent.kind==='answer'){
+     if(!intent.questionId||!pendingQuestions.some(q=>q.questionId===intent.questionId&&(!intent.taskId||q.taskId===intent.taskId))){
+      return {code:'invalid_pending_question',hint:'当前不存在匹配该 questionId 的待答问题。若需查看信息或执行操作请改用 kind="accept"，普通讨论请改用 kind="chat"。请重新调用 assistant_router_propose。'}
+     }
+    }
+   }
+  }
+  return undefined
+ }
  function bindDestination(sessionId:string,decision:AssistantDecision):AssistantDecision{
   const intents=decision.intents??[decision]
   const clarify=(reply:string):AssistantDecision=>({inputId:decision.inputId,kind:'clarify',reply})
   if(intents.some(i=>i.kind==='ignore'&&!i.reply?.trim()))return clarify('你希望我具体帮你做什么？')
   const targeted=intents.filter(i=>i.kind==='attach'||i.kind==='revise'||i.kind==='control')
-  const row=store.readTx(tx=>tx.prepare(`SELECT t.payload_json FROM assistant_inputs i
-    JOIN assistant_triggers t ON t.trigger_id=i.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id
-    WHERE i.input_id=? AND ${assistantObjectScopeSql('input','i.input_id')} AND s.kind='owner_ui' AND s.actor='owner' AND s.enabled=1`).get(decision.inputId,sessionId))
-  const admission=row?JSON.parse(String(row.payload_json)) as {referenceTaskId?:string;taskId?:string;materialIds?:string[];artifactIds?:string[];content:string;clientMessageId?:string}:undefined
+  const admission=readAdmission(sessionId,decision.inputId)
   // Patch 3 §7.1.3: Unlock Router when artifactIds are present OR when user asks for operational work.
   // Keep strict readAttachment lock ONLY for explicit pure-text review requests on legacy text materialIds.
   if(admission?.materialIds?.length&&!admission.artifactIds?.length&&!admission.referenceTaskId&&!admission.taskId){
@@ -482,7 +600,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   if(!targeted.length)return decision
   if(!admission?.referenceTaskId||targeted.some(i=>i.taskId!==admission.referenceTaskId)){
    if(admission?.taskId)throw Error('assistant_handback_reassignment')
-   return clarify('你要处理哪项任务？请描述任务目标。')
+   return clarify('你要处理哪项任务？如需对已有任务补充或修改，请先引用对应任务；或直接描述新的具体目标。')
   }
   return decision
  }
@@ -498,6 +616,12 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     decisions=stored.decisions
    }else decisions=parseRouterProposal(raw,inputIds,originals)
    const bound=decisions.map(d=>bindDestination(sessionId,d))
+   for(let i=0;i<decisions.length;i++){
+    if(bound[i]!==decisions[i]){
+     const from=(decisions[i]!.intents??[decisions[i]!]).map(x=>x.kind).join(',')
+     ctx.logger.warn(`cluskit: router destination_guard_rewrote requestKey=${requestKey} inputId=${decisions[i]!.inputId} from=${from} to=${bound[i]!.kind}`)
+    }
+   }
    const needsSelection=bound.some((d,i)=>d!==decisions[i])
    const targets=decisions.flatMap(d=>d.intents?.flatMap(i=>i.taskId?[i.taskId]:[])??[])
    const independent=!!originals&&inputIds.length>1&&JSON.parse(raw).independentInputs===true&&new Set(targets).size===targets.length
@@ -617,7 +741,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   }
   for(let rotation=0;rotation<2;rotation++){
    if(!referencedTask(batch))router.attachOverview(batch)
-   const item=await ensure(batch);item.batch=batch;delete item.finish;delete item.proposal;delete item.rotation;delete item.staleProposal;delete item.persistenceFailed;delete item.invalidToolArgRetries
+   const item=await ensure(batch);item.batch=batch;delete item.finish;delete item.proposal;delete item.rotation;delete item.staleProposal;delete item.persistenceFailed;delete item.invalidToolArgRetries;delete item.proposalRejectRetries
    const agent=item.handle.agent,known=new Set((await agent.session.readEvents()).filter(e=>e.type==='user/message').map(e=>e.data.id))
    for(const c of router.context(item.ref).carriers)if(!known.has(MessageId(c.messageId))&&!agent.inbox.nextStep.some(m=>m.id===c.messageId))agent.send(fixed(c.messageId,c.content,c.source as UserMessage['source']),'next-step',false)
    const queued=[...agent.inbox.nextTurn,...agent.inbox.nextStep].some(m=>m.id===batch.messageId)
