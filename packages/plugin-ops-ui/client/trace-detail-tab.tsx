@@ -194,12 +194,23 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
    setRetrying(true)
    try{
     const ov=await call<DockOverview>('cluskit.ui/dockOverview',{sessionId,taskId:active.taskId},signal)
+    let expectedControlRevision=ov.task.controlRevision
+    if(ov.task.status==='interrupted'){
+     const resumed=await call<{controlRevision?:number}>('cluskit.ui/control',{
+      sessionId,
+      taskId:active.taskId,
+      intent:'run',
+      expectedControlRevision:ov.task.controlRevision,
+      reason:'重试异常步骤',
+     },signal)
+     expectedControlRevision=resumed?.controlRevision??(ov.task.controlRevision+1)
+    }
     await call('cluskit.ui/submitFollowup',{
      sessionId,
      taskId:active.taskId,
      requestKey:`trace-retry:${active.taskId}:${active.id}:${Date.now()}`,
      expectedRevision:ov.task.revision,
-     expectedControlRevision:ov.task.controlRevision,
+     expectedControlRevision,
      content:`请基于原参数重试步骤（${tool||activityLabel(active)}）：${human}`,
      materialIds:[],
     },signal)

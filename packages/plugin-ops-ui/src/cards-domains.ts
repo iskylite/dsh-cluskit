@@ -4,7 +4,7 @@ import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
 import {deliveryActionSpec,readDeliveryCard} from './delivery-cards.ts'
 import {createHash} from 'node:crypto'
-import {TaskControl,DISCOVERY_MAX_TARGETS,domainToTaskKind,enqueueRunIn,foldNodeset,planRolloutWaves,projectRunIn,stampAssistantObjectIn,riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn,type RolloutWavePolicy} from '@cluskit/plugin-ops-store'
+import {TaskControl,DISCOVERY_MAX_TARGETS,domainToTaskKind,enqueueRunIn,foldNodeset,planRolloutWaves,projectRunIn,stampAssistantObjectIn,riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn,answerRuntimeQuestionIn,type RolloutWavePolicy} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
 import type {} from '@cluskit/plugin-cluskit-ops'
@@ -20,6 +20,7 @@ import {normalizeTemplateDiffRequest,normalizeLedgerFieldDiffRequest,buildLedger
 import {configInstanceDef} from '@cluskit/plugin-cluskit-ops'
 import {assertAssistant} from './policy.ts'
 import {executeDiscoveryAdmitOrDefer,executeSaveLedgerFields} from './domain-commands/index.ts'
+import {resolveUiChangeBus} from './ui-change-bus.ts'
 
 const baseKinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后一次确认；破坏性动作须在同一张卡内勾选确认风险。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
@@ -743,41 +744,10 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
   case 'cluskit.task.proposal':{
    fields(payload??{})
    if(verb!=='cancel'&&verb!=='confirm_proposal')throw Error('card_action_not_offered')
-   return ctx.cluskitDb.writeTx(d=>{
-    const owner=assertAssistantDisplayIn(d,session)
-    const found=findTaskProposalIn(d,p.proposalId)
-    if(!found)throw Error('proposal_not_found')
-    const now=Date.now()
-    if(verb==='cancel'){
-     found.entry.state='cancelled'
-     found.entry.cancelledAt=now
-     found.list[found.index]=found.entry
-     d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
-     return 'rejected' as const
-    }
-    if(found.entry.state==='confirmed'&&typeof found.entry.createdTaskId==='string'&&found.entry.createdTaskId){
-     return {phase:'applied' as const,taskId:found.entry.createdTaskId}
-    }
-    const rawDomain=typeof found.entry.domain==='string'?found.entry.domain:undefined
-    const taskKind=domainToTaskKind(rawDomain as Parameters<typeof domainToTaskKind>[0])
-    const title=String(found.entry.title??p.title).slice(0,512)
-    const newTaskId=TaskControl.createTaskIn(d,session,title,taskKind)
-    const rev=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=1').get(newTaskId)
-    if(rev){
-     const prev=JSON.parse(String(rev.contract_json)) as Record<string,unknown>
-     const next={...prev,business:{domain:rawDomain??'general',intent:'execute',workMode:'run'},requirements:String(found.entry.objective??p.summary??title),targets:Array.isArray(found.entry.targets)?found.entry.targets:[],sourceProposalId:p.proposalId,sourceTaskId:found.entry.taskId??null}
-     const rawBody=JSON.stringify(next)
-     d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(rawBody,createHash('sha256').update(rawBody).digest('hex'),newTaskId)
-    }
-    stampAssistantObjectIn(d,'task',newTaskId,owner.assistantId)
-    enqueueRunIn(d,{taskId:newTaskId,causeKind:'admission',causeRef:p.proposalId,causeVersion:1,stage:'initial',inputIds:[]},now)
-    found.entry.state='confirmed'
-    found.entry.createdTaskId=newTaskId
-    found.entry.confirmedAt=now
-    found.list[found.index]=found.entry
-    d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
-    return {phase:'applied' as const,taskId:newTaskId}
-   })
+   const res=ctx.cluskitDb.writeTx(d=>resolveTaskProposalIn(d,session,p.proposalId,verb,p.title,p.summary))
+   const taskIds=[res.sourceTaskId,res.taskId].filter((x):x is string=>typeof x==='string'&&x.length>0)
+   resolveUiChangeBus(ctx).emit({domains:['all'],...(taskIds.length?{taskIds}:{}),sessionIds:[session]})
+   return res.phase==='rejected'?'rejected' as const:{phase:'applied' as const,...(res.taskId?{taskId:res.taskId}:{})}
   }
   case 'cluskit.artifact.stage':{
    if(verb==='cancel')return 'rejected' as const
@@ -791,6 +761,74 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
  }
 }
 const cardRecord=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+export function resolveTaskProposalIn(
+ d:Parameters<typeof assertAssistantDisplayIn>[0],
+ session:string,
+ proposalId:string,
+ verb:'confirm_proposal'|'cancel',
+ fallbackTitle?:string,
+ fallbackSummary?:string,
+):{phase:'applied'|'rejected';taskId?:string;sourceTaskId?:string}{
+ const owner=assertAssistantDisplayIn(d,session)
+ const found=findTaskProposalIn(d,proposalId)
+ if(!found)throw Error('proposal_not_found')
+ const now=Date.now()
+ const sourceTaskId=typeof found.entry.taskId==='string'&&found.entry.taskId?found.entry.taskId:undefined
+ const title=String(found.entry.title??fallbackTitle??proposalId).slice(0,512)
+ const resolvePendingSourceQuestions=(answerText:string)=>{
+  if(!sourceTaskId)return
+  let pendingRows:Array<{question_id:unknown;version:unknown}>=[]
+  try{
+   pendingRows=d.prepare("SELECT question_id,version FROM run_questions WHERE task_id=? AND state='pending' ORDER BY rowid ASC").all(sourceTaskId) as Array<{question_id:unknown;version:unknown}>
+  }catch{return}
+  for(const row of pendingRows){
+   const questionId=typeof row.question_id==='string'?row.question_id:''
+   const expectedVersion=Number(row.version)
+   if(!questionId||!Number.isFinite(expectedVersion))continue
+   try{
+    answerRuntimeQuestionIn(d,{
+     sessionId:session,
+     questionId,
+     expectedVersion,
+     requestKey:`proposal-${verb}:${proposalId}:${questionId}`,
+     answer:answerText,
+    },now)
+   }catch{/* ignore stale or mismatched revision on source task question */}
+  }
+ }
+ if(verb==='cancel'){
+  found.entry.state='cancelled'
+  found.entry.cancelledAt=now
+  found.list[found.index]=found.entry
+  d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
+  resolvePendingSourceQuestions(`用户暂不采纳跨领域联动提案「${title}」，请勿创建联动任务，直接按当前能力给出替代方案或说明限制后收尾。`)
+  return {phase:'rejected',...(sourceTaskId?{sourceTaskId}:{})}
+ }
+ if(found.entry.state==='confirmed'&&typeof found.entry.createdTaskId==='string'&&found.entry.createdTaskId){
+  const existingTaskId=found.entry.createdTaskId
+  resolvePendingSourceQuestions(`已确认创建跨领域联动任务「${title}」（${existingTaskId}），请基于联动流程继续推进或汇总进展。`)
+  return {phase:'applied',taskId:existingTaskId,...(sourceTaskId?{sourceTaskId}:{})}
+ }
+ const rawDomain=typeof found.entry.domain==='string'?found.entry.domain:undefined
+ const taskKind=domainToTaskKind(rawDomain as Parameters<typeof domainToTaskKind>[0])
+ const newTaskId=TaskControl.createTaskIn(d,session,title,taskKind)
+ const rev=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=1').get(newTaskId)
+ if(rev){
+  const prev=JSON.parse(String(rev.contract_json)) as Record<string,unknown>
+  const next={...prev,business:{domain:rawDomain??'general',intent:'execute',workMode:'run'},requirements:String(found.entry.objective??fallbackSummary??title),targets:Array.isArray(found.entry.targets)?found.entry.targets:[],sourceProposalId:proposalId,sourceTaskId:found.entry.taskId??null}
+  const rawBody=JSON.stringify(next)
+  d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(rawBody,createHash('sha256').update(rawBody).digest('hex'),newTaskId)
+ }
+ stampAssistantObjectIn(d,'task',newTaskId,owner.assistantId)
+ enqueueRunIn(d,{taskId:newTaskId,causeKind:'admission',causeRef:proposalId,causeVersion:1,stage:'initial',inputIds:[]},now)
+ found.entry.state='confirmed'
+ found.entry.createdTaskId=newTaskId
+ found.entry.confirmedAt=now
+ found.list[found.index]=found.entry
+ d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
+ resolvePendingSourceQuestions(`已确认创建跨领域联动任务「${title}」（${newTaskId}），请基于联动流程继续推进或汇总进展。`)
+ return {phase:'applied',taskId:newTaskId,...(sourceTaskId?{sourceTaskId}:{})}
+}
 function findTaskProposalIn(d:{prepare:(sql:string)=>{all:()=>unknown[]}},proposalId:string):{key:string;list:Record<string,unknown>[];index:number;entry:Record<string,unknown>}|undefined{
  const rows=d.prepare("SELECT key,value FROM assistant_settings WHERE key LIKE 'worker_task_proposals:%'").all() as Array<{key:unknown;value:unknown}>
  for(const row of rows){

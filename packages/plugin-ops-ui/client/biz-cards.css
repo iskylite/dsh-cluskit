@@ -26,6 +26,7 @@
  gap: 8px;
  min-width: 0;
 }
+.cluskit-business-card > header { justify-content: space-between; }
 .cluskit-business-card h3 { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.5; }
 .cluskit-business-card p { margin: 8px 0 0; }
 .cluskit-business-card > p:first-of-type { white-space: pre-wrap; color: var(--dsw-alias-label-secondary); }

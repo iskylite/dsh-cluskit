@@ -14,7 +14,7 @@ export type CanonicalAssetField='sn'|'hostname'|'inbandIp'|'bmcIp'|'pod'|'rack'|
 const COLUMN_PATTERNS:Record<CanonicalAssetField,RegExp>={
  sn:/^(?:sn|serial|serial_?number|序列号|主板\s*sn|资产编号)$/iu,
  hostname:/^(?:hostname|host|host_?name|node|node_?name|主机名|节点名|节点|设备名)$/iu,
- inbandIp:/^(?:inband_?ip|mgmt_?ip|management_?ip|ssh_?ip|ip|业务\s*ip|管理\s*ip|带内\s*ip|主机\s*ip|ip地址)$/iu,
+ inbandIp:/^(?:inband_?ip|mgmt_?ip|management_?ip|ssh_?ip|ipv4(?:_?addr(?:ess)?)?|ip_?addr(?:ess)?|ip|业务\s*ip|管理\s*ip|带内\s*ip|主机\s*ip|ip地址)$/iu,
  bmcIp:/^(?:bmc_?ip|ipmi_?ip|oob_?ip|outband_?ip|redfish_?ip|带外\s*ip|bmc地址|ipmi地址)$/iu,
  pod:/^(?:pod|cluster|集群|所属\s*pod|所属集群|pod名称)$/iu,
  rack:/^(?:rack|cabinet|u_?pos|position|机柜|机位|机柜\/机位)$/iu,
@@ -52,6 +52,8 @@ export interface AssetTableParseResult{
  format:'csv'|'tsv'|'xlsx'|'xls'|'ods'
  sheetName?:string
  sheets?:string[]
+ headerRow:number
+ autoDetectedHeaderRow:boolean
  needsColumnClarification:boolean
  headers:string[]
  columnMapping:Partial<Record<CanonicalAssetField,string>>
@@ -133,30 +135,77 @@ export function parseDelimitedLine(line:string,delimiter:string):string[]{
  return out
 }
 
-export async function readCsvFileRows(filePath:string,delimiter:','|'\t'):Promise<{headers:string[];records:string[][]}>{
+/**
+ * Pick the effective header row from raw table rows.
+ * Supports explicit 1-based override or automatic multi-row/merged-group header detection
+ * across the first 10 rows (e.g. row 1 merged category + row 2 actual column names).
+ */
+export function selectHeaderRow(allRows:readonly string[][],explicitHeaderRow?:number):{
+ headers:string[]
+ records:string[][]
+ headerRow:number
+ autoDetected:boolean
+}{
+ if(!allRows.length)return {headers:[],records:[],headerRow:1,autoDetected:false}
+ if(explicitHeaderRow!==undefined&&Number.isInteger(explicitHeaderRow)&&explicitHeaderRow>=1){
+  const clamped=Math.min(explicitHeaderRow,allRows.length)
+  const idx=clamped-1
+  return {headers:allRows[idx]!,records:allRows.slice(idx+1),headerRow:clamped,autoDetected:false}
+ }
+ const scoreRow=(row:readonly string[])=>{
+  const d=detectColumnMapping(row)
+  const fieldCount=Object.keys(d.mapping).length
+  const hasIdentity=Boolean(d.mapping.sn||d.mapping.hostname||d.mapping.inbandIp||d.mapping.bmcIp)
+  const score=fieldCount*10+(hasIdentity?100:0)+(!d.ambiguous&&fieldCount>0?5:0)
+  return {fieldCount,hasIdentity,score}
+ }
+ const firstScore=scoreRow(allRows[0]!)
+ let bestIdx=0
+ let bestScore=firstScore.score
+ const scanLimit=Math.min(allRows.length,10)
+ for(let i=1;i<scanLimit;i++){
+  const s=scoreRow(allRows[i]!)
+  if(firstScore.fieldCount===0){
+   if(s.hasIdentity||s.fieldCount>0){
+    if(bestIdx===0||s.score>bestScore){bestIdx=i;bestScore=s.score}
+   }
+  }else if(s.fieldCount>firstScore.fieldCount&&s.score>bestScore){
+   bestIdx=i
+   bestScore=s.score
+  }
+ }
+ return {
+  headers:allRows[bestIdx]!,
+  records:allRows.slice(bestIdx+1),
+  headerRow:bestIdx+1,
+  autoDetected:bestIdx>0,
+ }
+}
+
+export async function readCsvFileAllRows(filePath:string,delimiter:','|'\t'):Promise<string[][]>{
  const stream=createReadStream(filePath,{encoding:'utf8'})
  let carry=''
- let headers:string[]=[]
- const records:string[][]=[]
+ const rows:string[][]=[]
  for await(const chunk of stream){
   carry+=String(chunk)
   const lines=carry.split(/\r?\n/)
   carry=lines.pop()??''
   for(const raw of lines){
-   const line=headers.length===0?raw.replace(/^\ufeff/,''):raw
+   const line=rows.length===0?raw.replace(/^\ufeff/,''):raw
    if(!line.trim())continue
-   const cols=parseDelimitedLine(line,delimiter)
-   if(headers.length===0)headers=cols
-   else records.push(cols)
+   rows.push(parseDelimitedLine(line,delimiter))
   }
  }
  if(carry.trim()){
-  const line=headers.length===0?carry.replace(/^\ufeff/,''):carry
-  const cols=parseDelimitedLine(line,delimiter)
-  if(headers.length===0)headers=cols
-  else records.push(cols)
+  const line=rows.length===0?carry.replace(/^\ufeff/,''):carry
+  rows.push(parseDelimitedLine(line,delimiter))
  }
- return {headers,records}
+ return rows
+}
+
+export async function readCsvFileRows(filePath:string,delimiter:','|'\t',headerRow?:number):Promise<{headers:string[];records:string[][];headerRow:number;autoDetected:boolean}>{
+ const allRows=await readCsvFileAllRows(filePath,delimiter)
+ return selectHeaderRow(allRows,headerRow)
 }
 
 function decodeXmlEntities(text:string):string{
@@ -295,7 +344,7 @@ function resolveZipTarget(baseDir:string,target:string):string{
  return posix.normalize(posix.join(baseDir,normalized))
 }
 
-export async function readXlsxFileRows(filePath:string,sheetName?:string):Promise<{headers:string[];records:string[][];sheets:string[];sheetName:string}>{
+export async function readXlsxFileRows(filePath:string,sheetName?:string,headerRow?:number):Promise<{headers:string[];records:string[][];sheets:string[];sheetName:string;headerRow:number;autoDetected:boolean}>{
  const buf=await readFile(filePath)
  const entries=extractZipEntries(buf)
  const wbEntry=entries.get('xl/workbook.xml')
@@ -330,8 +379,8 @@ export async function readXlsxFileRows(filePath:string,sheetName?:string):Promis
  const ssEntry=entries.get('xl/sharedStrings.xml')
  const sharedStrings=ssEntry?parseSharedStringsXml(ssEntry.toString('utf8')):[]
  const allRows=parseWorksheetRows(wsEntry.toString('utf8'),sharedStrings)
- if(!allRows.length)return {headers:[],records:[],sheets,sheetName:chosen.name}
- return {headers:allRows[0]!,records:allRows.slice(1),sheets,sheetName:chosen.name}
+ const selected=selectHeaderRow(allRows,headerRow)
+ return {headers:selected.headers,records:selected.records,sheets,sheetName:chosen.name,headerRow:selected.headerRow,autoDetected:selected.autoDetected}
 }
 
 async function convertSpreadsheetViaPython(inputPath:string,outputCsv:string,sheetName?:string):Promise<{sheets:string[];sheetName:string}>{
@@ -377,6 +426,7 @@ export async function parseAssetTableFile(input:{
  filePath:string
  filename?:string
  sheetName?:string
+ headerRow?:number
  columnOverrides?:Partial<Record<CanonicalAssetField,string>>
  existingAssets?:readonly ExistingAssetSnapshot[]
  officeKit?:OfficeConvertHook
@@ -387,13 +437,17 @@ export async function parseAssetTableFile(input:{
  const delimiter:'\t'|','=format==='tsv'?'\t':','
  let headers:string[]=[]
  let records:string[][]=[]
+ let headerRow=1
+ let autoDetectedHeaderRow=false
  let sheets:string[]|undefined
  let sheetName:string|undefined=input.sheetName
 
  if(format==='csv'||format==='tsv'){
-  const parsed=await readCsvFileRows(input.filePath,delimiter)
+  const parsed=await readCsvFileRows(input.filePath,delimiter,input.headerRow)
   headers=parsed.headers
   records=parsed.records
+  headerRow=parsed.headerRow
+  autoDetectedHeaderRow=parsed.autoDetected
  }else{
   let loaded=false
   if(input.officeKit?.convertToCsv){
@@ -402,11 +456,13 @@ export async function parseAssetTableFile(input:{
     const res=await input.officeKit.convertToCsv(input.filePath,tmp,input.sheetName)
     const content=await readFile(res.csvPath,'utf8')
     if(!content.trim()){
-     headers=[];records=[]
+     headers=[];records=[];headerRow=1;autoDetectedHeaderRow=false
     }else{
-     const parsed=await readCsvFileRows(res.csvPath,',')
+     const parsed=await readCsvFileRows(res.csvPath,',',input.headerRow)
      headers=parsed.headers
      records=parsed.records
+     headerRow=parsed.headerRow
+     autoDetectedHeaderRow=parsed.autoDetected
     }
     sheets=res.sheets
     sheetName=res.sheetName??sheetName
@@ -419,9 +475,11 @@ export async function parseAssetTableFile(input:{
   }
   if(!loaded&&format==='xlsx'){
    try{
-    const parsed=await readXlsxFileRows(input.filePath,input.sheetName)
+    const parsed=await readXlsxFileRows(input.filePath,input.sheetName,input.headerRow)
     headers=parsed.headers
     records=parsed.records
+    headerRow=parsed.headerRow
+    autoDetectedHeaderRow=parsed.autoDetected
     sheets=parsed.sheets
     sheetName=parsed.sheetName
     loaded=true
@@ -440,11 +498,13 @@ export async function parseAssetTableFile(input:{
     sheetName=res.sheetName
     const content=await readFile(csvPath,'utf8')
     if(!content.trim()){
-     headers=[];records=[]
+     headers=[];records=[];headerRow=1;autoDetectedHeaderRow=false
     }else{
-     const parsed=await readCsvFileRows(csvPath,',')
+     const parsed=await readCsvFileRows(csvPath,',',input.headerRow)
      headers=parsed.headers
      records=parsed.records
+     headerRow=parsed.headerRow
+     autoDetectedHeaderRow=parsed.autoDetected
     }
    }finally{
     await rm(tmp,{recursive:true,force:true}).catch(()=>{})
@@ -488,7 +548,7 @@ export async function parseAssetTableFile(input:{
 
  for(let i=0;i<records.length;i++){
   const r=records[i]!
-  const rowNumber=i+2 // 1-indexed including header row
+  const rowNumber=i+headerRow+1 // 1-indexed source row including any merged/preamble header rows
   const pick=(colIdx:number)=>colIdx>=0?(r[colIdx]??'').trim():''
   const sn=pick(idx.sn)||undefined
   const hostname=pick(idx.hostname)||undefined
@@ -556,6 +616,8 @@ export async function parseAssetTableFile(input:{
   format,
   ...(sheetName?{sheetName}:{}),
   ...(sheets?{sheets}:{}),
+  headerRow,
+  autoDetectedHeaderRow,
   needsColumnClarification:needsClarification,
   headers,
   columnMapping:mapping,

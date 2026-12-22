@@ -23,6 +23,7 @@ export type DisplayTone='gray'|'blue'|'amber'|'green'|'red'
 export type PendingActionDescriptor=
  |{kind:'admission';batchId:string;idempotencyKey:string;pendingCount:number;conflictCount:number;label:string}
  |{kind:'approval';idempotencyKey:string;reviewId?:string;proposalId?:string;previewDigest?:string;targetCount?:number;rebootRequired?:boolean;summary:string;label:string}
+ |{kind:'proposal';idempotencyKey:string;proposalId:string;title:string;summary:string;domains:string[];label:string}
  |{kind:'answer';idempotencyKey:string;questionId:string;prompt:string;options:string[];label:string}
  |{kind:'delivery';idempotencyKey:string;deliveryId?:string;label:string}
  |{kind:'manual_repair';idempotencyKey:string;target?:string;label:string}
@@ -238,6 +239,39 @@ function readPendingAction(d:Sql,t:Row,domain:TaskDomain):PendingActionDescripto
  if(unknownOp){
   return {kind:'reconcile',idempotencyKey:`reconcile:${taskId}:${String(unknownOp.operation_id)}`,label:'核对控制面与持锁'}
  }
+ // Pending cross-domain task proposal (takes focus priority over duplicate fallback questions)
+ if(status!=='cancelled'&&status!=='completed'&&tableExists(d,'assistant_settings')){
+  const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
+  if(typeof propRow?.value==='string'){
+   try{
+    const parsed=JSON.parse(propRow.value)
+    if(Array.isArray(parsed)){
+     for(let i=parsed.length-1;i>=0;i--){
+      const item=parsed[i]
+      if(item&&typeof item==='object'&&!Array.isArray(item)&&
+       (item as Record<string,unknown>).state==='proposed'&&
+       typeof (item as Record<string,unknown>).proposalId==='string'&&
+       typeof (item as Record<string,unknown>).title==='string'){
+       const p=item as Record<string,unknown>
+       const proposalId=String(p.proposalId)
+       const title=String(p.title)
+       const summary=(typeof p.objective==='string'&&p.objective)?p.objective:(typeof p.reason==='string'&&p.reason?p.reason:title)
+       const domains=typeof p.domain==='string'&&p.domain?[p.domain]:[]
+       return {
+        kind:'proposal',
+        idempotencyKey:`proposal:${taskId}:${proposalId}`,
+        proposalId,
+        title,
+        summary,
+        domains,
+        label:'确认创建联动流程',
+       }
+      }
+     }
+    }
+   }catch{/* ignore malformed proposal JSON */}
+  }
+ }
  if(status!=='waiting_user'&&!(domain==='discovery'&&reason==='discovery_result'))return null
 
  // Pending discovery batch candidates (single-task 2-stage discovery & admission)
@@ -366,6 +400,7 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
   const map:Record<PendingActionDescriptor['kind'],{status:UnifiedDisplayStatus;text:string}>={
    admission:{status:'waiting_admission',text:'待纳管确认'},
    approval:{status:'waiting_approval',text:'待审批确认'},
+   proposal:{status:'waiting_approval',text:'待确认联动'},
    answer:{status:'waiting_answer',text:'待补充答复'},
    delivery:{status:'waiting_delivery',text:'待交付验收'},
    manual_repair:{status:'waiting_manual_repair',text:'待人工修复'},

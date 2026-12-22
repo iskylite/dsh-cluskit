@@ -183,35 +183,59 @@ export function installAssistantAdmission(ctx:Context){
    WHERE p.kind='reply' AND ${assistantObjectScopeSql('projection','p.projection_id')} AND NOT EXISTS
    (SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL) ORDER BY p.rowid DESC LIMIT 100`).all(sessionId,sessionId))
   const reviewFiles=db.readTx(tx=>[...new Set(origins.flatMap(o=>(o.source==='prompt'||o.source==='model')&&o.root?[o.root]:[]))].flatMap(root=>reviewChoices(tx,sessionId,root)))
-  const deliveries=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,json_extract(j.value,'$.kind') kind,t.id taskId,tc.task_code taskCode,t.requirements requirements,
-   t.status taskStatus,t.status_reason taskStatusReason,t.control_intent taskControlIntent,
-   coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content'),'') inputContent,
-   (SELECT q.question_id FROM run_questions q WHERE q.task_id=t.id AND q.state='pending' ORDER BY rowid DESC LIMIT 1) questionId,
-   (SELECT a.assignment_id FROM run_questions q JOIN run_assignments a ON a.run_id=q.run_id WHERE q.task_id=t.id AND q.state='pending' ORDER BY q.rowid DESC,a.rowid DESC LIMIT 1) assignmentId,
-   (SELECT json_group_array(DISTINCT m.object_ref) FROM ops_operations op JOIN ops_hold_members m ON op.operation_id=m.operation_id WHERE op.task_id=t.id) targets,
-   (SELECT c.id FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) connectionId,
-   (SELECT c.cluster_scope FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) clusterScope,
-   json_extract(tr.payload_json,'$.replyTo') inherited
-   FROM assistant_decisions d JOIN json_each(d.results_json) j JOIN assistant_inputs i ON i.input_id=json_extract(j.value,'$.inputId')
-   JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id
-   LEFT JOIN tasks t ON t.id=json_extract(j.value,'$.taskId')
-   LEFT JOIN task_codes tc ON tc.task_id=t.id
-   WHERE ${assistantObjectScopeSql('input','i.input_id')} ORDER BY d.created_at DESC LIMIT 500`).all(sessionId).map(row=>{
-   const inherited=row.inherited?JSON.parse(String(row.inherited)):{}
-   const quoteRefs=Array.isArray(inherited.targetRefs)?(inherited.targetRefs as unknown[]).filter((x):x is string=>typeof x==='string'):[]
-   let targetRefs=row.targets!=='[]'?JSON.parse(String(row.targets)) as string[]:[]
-   // Direct answers, configuration and read-only tasks have no remote operation
-   // rows; inherit their asset targets from the anchored task/input text so a
-   // follow-up quote keeps the same structured target set.
-   if(!targetRefs.length){
-    const anchor=String(row.requirements??row.inputContent??'').slice(0,4000)
-    if(anchor)targetRefs=tx.prepare(`SELECT object_ref FROM ops_assets WHERE kind IN ('node','pod','switch','accelerator') AND (instr(?,display_name)>0 OR instr(?,object_ref)>0) ORDER BY display_name,object_ref LIMIT 40`).all(anchor,anchor).map(x=>String(x.object_ref))
+  const deliveries=db.readTx(tx=>{
+   const mapDelivery=(row:Record<string,unknown>)=>{
+    const inherited=row.inherited?JSON.parse(String(row.inherited)):{}
+    const quoteRefs=Array.isArray(inherited.targetRefs)?(inherited.targetRefs as unknown[]).filter((x):x is string=>typeof x==='string'):[]
+    let targetRefs=row.targets!=='[]'?JSON.parse(String(row.targets)) as string[]:[]
+    // Direct answers, configuration and read-only tasks have no remote operation
+    // rows; inherit their asset targets from the anchored task/input text so a
+    // follow-up quote keeps the same structured target set.
+    if(!targetRefs.length){
+     const anchor=String(row.requirements??row.inputContent??'').slice(0,4000)
+     if(anchor)targetRefs=tx.prepare(`SELECT object_ref FROM ops_assets WHERE kind IN ('node','pod','switch','accelerator') AND (instr(?,display_name)>0 OR instr(?,object_ref)>0) ORDER BY display_name,object_ref LIMIT 40`).all(anchor,anchor).map(x=>String(x.object_ref))
+    }
+    targetRefs=[...new Set([...quoteRefs,...targetRefs])]
+    const {requirements:_requirements,inputContent:_inputContent,taskCode,...rest}=row
+    return {...rest,...(typeof taskCode==='string'&&taskCode?{taskCode}:{}),sessionId,questionMessageId:row.assignmentId?reportMessageId(String(row.assignmentId)):undefined,
+     inherited:{...inherited,...row.connectionId?{connectionId:row.connectionId,clusterScope:row.clusterScope}:{},...targetRefs.length?{targetRefs}:{}}}
    }
-   targetRefs=[...new Set([...quoteRefs,...targetRefs])]
-   const {requirements:_requirements,inputContent:_inputContent,taskCode,...rest}=row
-   return {...rest,...(typeof taskCode==='string'&&taskCode?{taskCode}:{}),sessionId,questionMessageId:row.assignmentId?reportMessageId(String(row.assignmentId)):undefined,
-    inherited:{...inherited,...row.connectionId?{connectionId:row.connectionId,clusterScope:row.clusterScope}:{},...targetRefs.length?{targetRefs}:{}}}
-  }))
+   const decided=tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,json_extract(j.value,'$.kind') kind,t.id taskId,tc.task_code taskCode,t.requirements requirements,
+    t.status taskStatus,t.status_reason taskStatusReason,t.control_intent taskControlIntent,
+    coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content'),'') inputContent,
+    (SELECT q.question_id FROM run_questions q WHERE q.task_id=t.id AND q.state='pending' ORDER BY rowid DESC LIMIT 1) questionId,
+    (SELECT a.assignment_id FROM run_questions q JOIN run_assignments a ON a.run_id=q.run_id WHERE q.task_id=t.id AND q.state='pending' ORDER BY q.rowid DESC,a.rowid DESC LIMIT 1) assignmentId,
+    (SELECT json_group_array(DISTINCT m.object_ref) FROM ops_operations op JOIN ops_hold_members m ON op.operation_id=m.operation_id WHERE op.task_id=t.id) targets,
+    (SELECT c.id FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) connectionId,
+    (SELECT c.cluster_scope FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) clusterScope,
+    json_extract(tr.payload_json,'$.replyTo') inherited
+    FROM assistant_decisions d JOIN json_each(d.results_json) j JOIN assistant_inputs i ON i.input_id=json_extract(j.value,'$.inputId')
+    JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id
+    LEFT JOIN tasks t ON t.id=json_extract(j.value,'$.taskId')
+    LEFT JOIN task_codes tc ON tc.task_id=t.id
+    WHERE ${assistantObjectScopeSql('input','i.input_id')} ORDER BY d.created_at DESC LIMIT 500`).all(sessionId).map(mapDelivery)
+   const direct=tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root, 'followup' kind, t.id taskId, tc.task_code taskCode,
+    t.requirements requirements, t.status taskStatus, t.status_reason taskStatusReason, t.control_intent taskControlIntent,
+    coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content'),'') inputContent,
+    (SELECT q.question_id FROM run_questions q WHERE q.task_id=t.id AND q.state='pending' ORDER BY rowid DESC LIMIT 1) questionId,
+    (SELECT a.assignment_id FROM run_questions q JOIN run_assignments a ON a.run_id=q.run_id WHERE q.task_id=t.id AND q.state='pending' ORDER BY q.rowid DESC,a.rowid DESC LIMIT 1) assignmentId,
+    (SELECT json_group_array(DISTINCT m.object_ref) FROM ops_operations op JOIN ops_hold_members m ON op.operation_id=m.operation_id WHERE op.task_id=t.id) targets,
+    (SELECT c.id FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) connectionId,
+    (SELECT c.cluster_scope FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) clusterScope,
+    json_extract(tr.payload_json,'$.replyTo') inherited
+    FROM assistant_inputs i
+    JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id
+    JOIN tasks t ON t.id=i.task_id
+    LEFT JOIN task_codes tc ON tc.task_id=t.id
+    WHERE ${assistantObjectScopeSql('input','i.input_id')}
+     AND i.admission_state='assigned' AND i.task_id IS NOT NULL
+     AND NOT EXISTS (
+      SELECT 1 FROM assistant_decisions d JOIN json_each(d.results_json) j
+      WHERE json_extract(j.value,'$.inputId')=i.input_id
+     )
+    ORDER BY i.created_at DESC LIMIT 200`).all(sessionId).map(mapDelivery)
+   return [...decided,...direct]
+  })
   return {items,pendingCount,deferredCount,unresolvedAttempts,modelUnavailable,messageStates,deliveries,origins,waiting,splitRoots,...reviewFiles.length?{reviewFiles}:{},
    deliveryPending:undelivered.length>0,deliveryRoots:undelivered.flatMap(row=>typeof row.root==="string"?[row.root]:[]),...items.length===limit?{nextCursor:items[0]!.projectionId}:{}}
  }

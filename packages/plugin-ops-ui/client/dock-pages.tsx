@@ -54,7 +54,7 @@ export const dockKindV2Labels:Partial<Record<DockKind,string>>={
  'cluskit-matter-detail':'任务详情','cluskit-trace-detail':'步骤详情',
  'cluskit-worker-projection':'Worker/Subagent 投影','cluskit-resource-ledger':'统一资源台账','cluskit-skill-eval':'Skill 评测','cluskit-files':'文件与暂存',
 }
-type UiMethod='ledgerNodes'|'forceReleasePhysicalHold'|'saveLedgerNode'|'skillComparison'|'assistantActivity'|'analyzeActivityStep'|'getSensingPolicy'|'setSensingPolicy'|'getAssistantPreferences'|'setAssistantPreferences'|'getPermissionMode'|'setPermissionMode'|'listTaskFlows'|'getTaskFlow'|'workerProjection'|'activeUserWorksCount'|'pauseTaskFlow'|'resumeTaskFlow'|'cancelTaskFlow'|'retryTaskFlowNode'|'excludeTaskFlowFailed'|'approveTaskFlowNode'|'previewAction'|'decideAction'|'assistantActions'|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'wakeRuntime'|'assistantStreams'|'configTemplatesState'|'configUpdatePreview'|'configUpdateApprove'|'configUpdateVerify'|'configDiffWaive'|'configAssetView'|'configAssetBindTemplate'|'configAssetUnbindTemplate'|'configAssetStageSwitches'|'configTemplateCandidates'|'configAssetAddresses'|'configAssetDirectMonitor'|'configAssetPromoteIdentity'|'configGatherLive'|'configObservationList'|'configSeedingDraft'|'configSeedingCommit'|'acknowledgeWatchdog'|'admitDiscoveryBatch'|'submitFollowup'|'listArtifacts'|'deleteArtifact'|'cleanupUnreferencedArtifacts'|'listStagedArtifacts'|'cleanupExpiredStagedArtifacts'|'confirmStageArtifact'|'cancelStageArtifact'|'changeStageDirAndRetry'
+type UiMethod='ledgerNodes'|'forceReleasePhysicalHold'|'saveLedgerNode'|'skillComparison'|'assistantActivity'|'analyzeActivityStep'|'getSensingPolicy'|'setSensingPolicy'|'getAssistantPreferences'|'setAssistantPreferences'|'getPermissionMode'|'setPermissionMode'|'listTaskFlows'|'getTaskFlow'|'workerProjection'|'activeUserWorksCount'|'pauseTaskFlow'|'resumeTaskFlow'|'cancelTaskFlow'|'retryTaskFlowNode'|'excludeTaskFlowFailed'|'approveTaskFlowNode'|'previewAction'|'decideAction'|'assistantActions'|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'wakeRuntime'|'assistantStreams'|'configTemplatesState'|'configUpdatePreview'|'configUpdateApprove'|'configUpdateVerify'|'configDiffWaive'|'configAssetView'|'configAssetBindTemplate'|'configAssetUnbindTemplate'|'configAssetStageSwitches'|'configTemplateCandidates'|'configAssetAddresses'|'configAssetDirectMonitor'|'configAssetPromoteIdentity'|'configGatherLive'|'configObservationList'|'configSeedingDraft'|'configSeedingCommit'|'acknowledgeWatchdog'|'admitDiscoveryBatch'|'decideTaskProposal'|'submitFollowup'|'listArtifacts'|'deleteArtifact'|'cleanupUnreferencedArtifacts'|'listStagedArtifacts'|'cleanupExpiredStagedArtifacts'|'confirmStageArtifact'|'cancelStageArtifact'|'changeStageDirAndRetry'
 type BenchMethod='reconcileUnknown'|'previewRevision'|'reviseAccepted'|'skipStep'
 type PodMethod='runNhc'|'activate'|'accept'
 type IncidentMethod='create'|'manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'retryDrainSample'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
@@ -1738,15 +1738,25 @@ export function DockMatterPage({b}:{b:DockBase}){
   if(!task||busy||current.quarantined)return
   setBusy(true);setNotice('')
   try{
-   await b.call('cluskit.ui/submitFollowup',{
-    sessionId:b.target.sessionId,
-    taskId:b.target.taskId,
-    requestKey:'rerun:'+b.target.taskId+':'+Date.now(),
-    expectedRevision:o.task.revision,
-    expectedControlRevision:o.task.controlRevision,
-    content:'请重新执行本次任务（解除限制并输出完整核查结论）。',
-    materialIds:[],
-   })
+   if(o.task.status==='interrupted'){
+    await b.call('cluskit.ui/control',{
+     sessionId:b.target.sessionId,
+     taskId:b.target.taskId,
+     intent:'run',
+     expectedControlRevision:o.task.controlRevision,
+     reason:'重新执行失败任务',
+    })
+   }else{
+    await b.call('cluskit.ui/submitFollowup',{
+     sessionId:b.target.sessionId,
+     taskId:b.target.taskId,
+     requestKey:'rerun:'+b.target.taskId+':'+Date.now(),
+     expectedRevision:o.task.revision,
+     expectedControlRevision:o.task.controlRevision,
+     content:'请重新执行本次任务（解除限制并输出完整核查结论）。',
+     materialIds:[],
+    })
+   }
    setNotice('已入队重新执行。')
    emitUiInvalidation({domains:['general'],sessionId:b.target.sessionId,taskId:b.target.taskId})
    refresh()
@@ -1788,6 +1798,21 @@ export function DockMatterPage({b}:{b:DockBase}){
    refresh()
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
+ const decideProposal=async(decision:'confirm_proposal'|'cancel')=>{
+  if(pending?.kind!=='proposal'||busy||current.quarantined)return
+  setBusy(true);setNotice('')
+  try{
+   await b.call('cluskit.ui/decideTaskProposal',{
+    sessionId:b.target.sessionId,
+    taskId:b.target.taskId,
+    proposalId:pending.proposalId,
+    decision,
+   })
+   setNotice(decision==='confirm_proposal'?'已确认创建联动流程。':'已暂不采纳该联动提案，原任务已同步收到通知。')
+   emitUiInvalidation({domains:['all'],sessionId:b.target.sessionId,taskId:b.target.taskId})
+   refresh()
+  }catch(e){setNotice(problem(e))}finally{setBusy(false)}
+ }
  const ackWatchdog=async(abortNow:boolean)=>{
   if(!watchdog||busy)return
   setBusy(true);setNotice('')
@@ -1800,12 +1825,17 @@ export function DockMatterPage({b}:{b:DockBase}){
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
 
+ const hasDiagnosticCard=Boolean(ds?.status==='failed'||(diagnostic&&ds?.status==='interrupted'))
  const topActions:ReactNode[]=[]
- if(ds?.status==='failed'||ds?.status==='interrupted'){
+ if((ds?.status==='failed'||ds?.status==='interrupted')&&!hasDiagnosticCard){
   topActions.push(<Button key="rerun" size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void rerunTask()}>重新执行</Button>)
   topActions.push(<Button key="trace" size="sm" variant="outline" onClick={openTraceDetail}>查看报错步骤 ›</Button>)
+ }else if(hasDiagnosticCard){
+  // Handled inside cluskit-dock-diagnostic-card below; avoid duplicate inline action row.
  }else if(pending?.kind==='admission'){
   // Handled inside cluskit-admission-focus-card and summary box below; avoid duplicate inline action row.
+ }else if(pending?.kind==='proposal'){
+  // Handled inside cluskit-proposal-focus-card below; avoid duplicate inline action row.
  }else if(pending?.kind==='approval'){
   topActions.push(<Button key="approve" size="sm" variant="primary" disabled={current.synchronizing||current.quarantined||(pending.rebootRequired&&!rebootAck)} onClick={()=>void approvePending(true)}>批准并执行</Button>)
  }else if(domain==='benchmark'){
@@ -1834,8 +1864,8 @@ export function DockMatterPage({b}:{b:DockBase}){
  }
 
  const hasFocusCard=Boolean(
-  ds?.status==='failed'||(diagnostic&&ds?.status==='interrupted')||watchdog
-  ||pending?.kind==='admission'||pending?.kind==='approval'||pending?.kind==='reconcile'
+  hasDiagnosticCard||watchdog
+  ||pending?.kind==='admission'||pending?.kind==='approval'||pending?.kind==='proposal'||pending?.kind==='reconcile'
   ||Boolean(o.discoveryDraft?.needsScope)||o.discovery?.state==='blocked'
  )
  const isSingleWorkerCard=!proj.value?.flow||proj.value.flow.nodes.length===0
@@ -1914,7 +1944,7 @@ export function DockMatterPage({b}:{b:DockBase}){
   {!(domain==='discovery'&&isSingleWorkerCard)&&<TaskFlowSection b={current} o={o} projection={proj.value} onRefresh={refresh} actions={foldActionsIntoWorker?topActions.slice(0,3):undefined}/>}
 
   {/* ③ 状态焦点卡（就地确认 / Watchdog 告警 / 红框诊断 / Worker 提问） */}
-  {(ds?.status==='failed'||(diagnostic&&ds?.status==='interrupted'))&&<section className="cluskit-dock-diagnostic-card" role="alert" data-testid="cluskit-error-diagnostic-card">
+  {hasDiagnosticCard&&<section className="cluskit-dock-diagnostic-card" role="alert" data-testid="cluskit-error-diagnostic-card">
    <header>
     <h3>异常诊断与原生退出详情</h3>
     <Tag label={diagnostic?.exitReason??'run_failed'} tone="red"/>
@@ -1970,6 +2000,19 @@ export function DockMatterPage({b}:{b:DockBase}){
    </div>
   </section>}
 
+  {pending?.kind==='proposal'&&<section className="cluskit-dock-focus-card" data-testid="cluskit-proposal-focus-card">
+   <header>
+    <h3>跨领域联动任务提案</h3>
+    <Tag label="与主对话同步" tone="amber"/>
+   </header>
+   <p className="cluskit-dock-summary"><strong>{pending.title}</strong>{pending.domains.length>0&&<> <Tag label={pending.domains.join(' · ')} tone="gray"/></>}</p>
+   <p className="cluskit-dock-summary">{pending.summary}</p>
+   <div className="cluskit-dock-actions">
+    <Button size="sm" variant="outline" disabled={busy||current.synchronizing||current.quarantined} onClick={()=>void decideProposal('cancel')}>暂不采纳</Button>
+    <Button size="sm" variant="primary" disabled={busy||current.synchronizing||current.quarantined} onClick={()=>void decideProposal('confirm_proposal')}>确认创建联动流程</Button>
+   </div>
+  </section>}
+
   {pending?.kind==='reconcile'&&<section className="cluskit-dock-focus-card">
    <header><h3>控制面失联待对账核实</h3><Tag label="待对账" tone="amber"/></header>
    <p className="cluskit-dock-summary">存在未确认结果的外呼作业，请先按原请求编号查证远端状态后再解锁或继续。</p>
@@ -1986,7 +2029,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    <Info>没有匹配的计划。{o.discovery.reason==='version'?'版本不符，请先核对已保存的计划版本。':o.discovery.reason==='scope'?'目标不符，请列出已审核计划清单中的全部目标，不要增减。':o.discovery.reason==='format'?'请写明计划名称、版本和完整目标。':'请核对名称、版本、已审来源和定时状态。'}定时停用时，请说「第 N 版单次核对资产 目标」。批量仅支持 2 至 10 个 IPv4 地址，用顿号分隔。未发起新发现。</Info>
   </Box>}
 
-  <RuntimeTaskFocus runtime={runtime} compactFocus/>
+  <RuntimeTaskFocus runtime={runtime} compactFocus hideQuestions={pending?.kind==='proposal'}/>
 
   {/* ④ 领域核心业务区（严格对齐 UI_V2/10 6 段顺序） */}
   {domain==='discovery'&&<>

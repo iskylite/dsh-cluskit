@@ -465,7 +465,7 @@ function capabilityPrompt(plan:WorkerCapabilityPlan,actionEnabled=false){
  const configGuidance=plan.domain==='configuration'?'【配置检查与更新 SOP】① 配置检查：有指定/默认基线时优先用只读 config_node(operation="check_node", update_baseline=false) 或 config_check；无基线时用 config_gather / config_node(operation="gather_node", update_baseline=false) 只读采集现状或追问比对基线，严禁写入或重启。② 纯参数类更新（sysctl/NTP/SNMP Trap/BMC 时钟等）：无需文件，有基线或用户给出明确目标值即可发起审批；两者皆缺则调用 assistant_worker_question 追问。③ 固件/驱动/软件包类更新（DCU 驱动/VBIOS、IB/SHCA 驱动固件、BMC/BIOS/PCIeSW 等）：不强求基线，但必填安装包/固件包路径（packagePath）——发起前一次性预检全部条目，如有缺失路径，立即调用 assistant_worker_question 一次性追问补全后再进入审批执行。④ 带内 vs 带外边界：带内仅支持 Cluskit2 内置项；带外固件不局限于内置映射——先通过 BMC 只读查询（如 gather_fw）确认该固件名存在且支持更新，再配合用户提供的固件包路径发起审批（明确标注「仅复位 BMC」或「需重启宿主机」）。':''
  const domainGuidance=discoveryGuidance+benchmarkGuidance+deliveryGuidance+configGuidance
  if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。${domainGuidance}当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
- return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。${domainGuidance}未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform${actionEnabled?' / assistant_worker_facts':''} 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
+ return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。${domainGuidance}未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform${actionEnabled?' / assistant_worker_facts':''} 查询；仅在确需跨运维领域协作或发现超出本任务范围的新用户级目标时（如发现阶段查出硬件故障需新建故障/变更任务），才调用 assistant_worker_propose_task 上报主助手——禁止把本域表格解析、参数缺失等域内问题包装成跨领域联动提案。调用 assistant_worker_propose_task 后运行时会自动在主对话和任务详情双端同步展示提案审批卡，禁止同回合再重复调用 assistant_worker_question 复述同一提案。当前权限模式为 ${plan.mode}。${shared}`
 }
 /** Owns real, isolated DSH execution Sessions. The runtime remains the sole business authority. */
 export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionId:string)=>void}={}){
@@ -931,7 +931,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       throw error
      }
     }})
-    if(deterministicDomain)agentCtx.tools.register({name:'assistant_worker_propose_task',description:'当发现超出当前任务的跨领域动作或新用户级目标时，向主助手持久上报一个任务提议；不自行执行或扩大本任务授权。',
+    if(deterministicDomain)agentCtx.tools.register({name:'assistant_worker_propose_task',description:'仅在确需真正跨运维领域协作或发现超出当前任务的新用户级目标时（如发现硬件故障需发起变更/故障任务），向主助手持久上报一个任务提议；不得把本域表格解析或参数不足包装成跨领域提案。调用后运行时会在主对话与任务详情双端同步弹出提案审批卡，请勿在同一回合再调用 assistant_worker_question 重复追问同一提案。',
      parameters:{type:'object',properties:{requestKey:{type:'string'},domain:{type:'string'},title:{type:'string'},objective:{type:'string'},targets:{type:'array',items:{type:'string'}},reason:{type:'string'},evidenceRefs:{type:'array',items:{type:'string'}}},required:['requestKey','title','objective'],additionalProperties:false},output:jsonOutput,
      async execute(raw){
       assert(claim)
@@ -942,13 +942,13 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        let list:any[]=[]
        try{const row=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get(settingKey);if(typeof row?.value==='string'){const parsed=JSON.parse(row.value);if(Array.isArray(parsed))list=parsed}}catch{}
        const existing=list.find(item=>item?.requestKey===proposalKey)
-       if(existing)return {proposalId:String(existing.proposalId),state:'proposed',duplicate:true}
+       if(existing)return {proposalId:String(existing.proposalId),state:'proposed',duplicate:true,hint:'已登记跨领域联动任务提案，运行时会在主对话与任务详情双端同步展示审批卡；请勿再调用 assistant_worker_question 重复追问同一提案。'}
        const proposal={proposalId:'task_proposal_'+randomUUID().replace(/-/g,'').slice(0,12),taskId:claim.taskId,requestKey:proposalKey,
         domain:q.domain??'general',title:q.title,objective:q.objective,targets:q.targets??[],reason:q.reason??'',evidenceRefs:q.evidenceRefs??[],
         state:'proposed',createdAt:Date.now()}
        list.push(proposal)
        d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(settingKey,JSON.stringify(list.slice(-50)))
-       return {proposalId:proposal.proposalId,state:'proposed',duplicate:false}
+       return {proposalId:proposal.proposalId,state:'proposed',duplicate:false,hint:'已登记跨领域联动任务提案，运行时会在主对话与任务详情双端同步展示审批卡；请勿再调用 assistant_worker_question 重复追问同一提案。'}
       })
       try{options.onOutput?.(claim.sourceSessionId)}catch{}
       return receipt
@@ -1026,13 +1026,14 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       bus.emitProgress({key:stageId,taskId:claim.taskId,artifactId:q.artifactId!,stageId,step:'local_hash',transferredBytes:0,totalBytes:sizeBytes,percent:0,speedBps:0,etaSec:null,at:now})
       return {ok:true,stageId,artifactId:q.artifactId,connectionId:q.connectionId,remotePath,sha256,sizeBytes,status:'staging'}
      }})
-    if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_parse_asset_table',description:'确定性解析资产表格附件（.csv/.tsv/.xlsx/.xls/.ods）。自动识别中英文列、校验 IP、去重 SN 并与 ops_assets 增量比对；仅返回精简统计与异常样本（严禁将多 MB 原文灌入上下文）。若存在多 Sheet 或列歧义，请用 assistant_worker_question 一次性追问。',
-     parameters:{type:'object',properties:{artifactId:{type:'string'},sheetName:{type:'string'},columnOverrides:{type:'object',additionalProperties:{type:'string'}},stageBatch:{type:'boolean'},admitMode:{type:'string',enum:['direct','probe_first']}},required:['artifactId'],additionalProperties:false},output:jsonOutput,
+    if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_parse_asset_table',description:'确定性解析资产表格附件（.csv/.tsv/.xlsx/.xls/.ods）。自动识别多行/合并大类表头（支持显式传 headerRow 覆盖，1-based）、中英文列名（含 ipv4_addr 等别名）、校验 IP、去重 SN 并与 ops_assets 增量比对；仅返回精简统计与异常样本（严禁将多 MB 原文灌入上下文）。若存在多 Sheet 或列歧义，请用 assistant_worker_question 一次性追问。',
+     parameters:{type:'object',properties:{artifactId:{type:'string'},sheetName:{type:'string'},headerRow:{type:'integer',minimum:1,maximum:50},columnOverrides:{type:'object',additionalProperties:{type:'string'}},stageBatch:{type:'boolean'},admitMode:{type:'string',enum:['direct','probe_first']}},required:['artifactId'],additionalProperties:false},output:jsonOutput,
      async execute(raw){
       assert(claim)
       const q=z.object({
        artifactId:key,
        sheetName:z.string().min(1).max(128).optional(),
+       headerRow:z.number().int().min(1).max(50).optional(),
        columnOverrides:z.record(z.string(),z.string()).optional(),
        stageBatch:z.boolean().optional(),
        admitMode:z.enum(['direct','probe_first']).optional(),
@@ -1048,18 +1049,19 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
         filePath,
         filename:String(row.filename),
         ...(q.sheetName?{sheetName:q.sheetName}:{}),
+        ...(q.headerRow!==undefined?{headerRow:q.headerRow}:{}),
         ...(q.columnOverrides?{columnOverrides:q.columnOverrides as never}:{}),
         existingAssets,
        })
        const now=Date.now()
-       const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined}
+       const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,headerRow:parsed.headerRow,autoDetectedHeaderRow:parsed.autoDetectedHeaderRow,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined}
        store.writeTx((d:any)=>{
         d.prepare("UPDATE assistant_attachments SET status='parsed',task_id=COALESCE(task_id,?),summary_json=? WHERE artifact_id=?").run(claim.taskId,JSON.stringify(summaryPayload),q.artifactId)
         d.prepare(`INSERT INTO assistant_file_milestones
          (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
          VALUES(?,?,?,?,NULL,'parse','parsed','成功',?,?,?)`).run(
          'ms_'+randomUUID(),claim.sourceSessionId,claim.taskId,q.artifactId,
-         `表格解析：${String(row.filename)}（共 ${parsed.stats.totalRows} 行，新增 ${parsed.stats.newCount}，异常 ${parsed.stats.invalidCount}）`,
+         `表格解析：${String(row.filename)}（表头第 ${parsed.headerRow} 行，共 ${parsed.stats.totalRows} 行，新增 ${parsed.stats.newCount}，异常 ${parsed.stats.invalidCount}）`,
          JSON.stringify(parsed.stats),now,
         )
        })
@@ -1070,6 +1072,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
         format:parsed.format,
         sheetName:parsed.sheetName,
         sheets:parsed.sheets,
+        headerRow:parsed.headerRow,
+        autoDetectedHeaderRow:parsed.autoDetectedHeaderRow,
         needsColumnClarification:parsed.needsColumnClarification,
         headers:parsed.headers,
         columnMapping:parsed.columnMapping,
@@ -1642,6 +1646,16 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    [Symbol.dispose](){closed=true;off();reset()},
   }
  }
+ async function reclaimStrayWorkerAgent(executionSessionId:string):Promise<boolean>{
+  const stray=ctx.agents.get(SessionId(executionSessionId))
+  if(!stray)return false
+  for(const entry of resident.values()){
+   if(entry.ref.executionSessionId===executionSessionId&&entry.handle?.agent===stray)return false
+  }
+  ctx.logger.warn('Cluskit Worker reclaiming non-resident session owner: '+executionSessionId)
+  await stray.ctx.fiber.dispose()
+  return true
+ }
  async function consume(claim:WorkerClaim,item:Resident){
   if(!runtime)return
   let phase='admission'
@@ -1665,7 +1679,25 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    catch(error){if(!types.isNativeError(error)||error.name!=='SessionPersistenceNotFoundError')throw error}
    assert(claim)
    phase='agent_setup'
-   item.handle=exists?await ctx.agents.resume({resumeSessionId:SessionId(claim.executionSessionId),...agentOptions}):await ctx.agents.create({sessionId:SessionId(claim.executionSessionId),meta:internalSessionMeta(store,claim.executionSessionId,cwd),...agentOptions})
+   if(exists){
+    await reclaimStrayWorkerAgent(claim.executionSessionId)
+    const retryDelays=[50,150,300]
+    for(let attempt=0;;attempt++){
+     try{
+      item.handle=await ctx.agents.resume({resumeSessionId:SessionId(claim.executionSessionId),...agentOptions})
+      break
+     }catch(error){
+      const isOwned=types.isNativeError(error)&&error.name==='SessionAlreadyOwnedError'
+      if(!isOwned||attempt>=retryDelays.length)throw error
+      assert(claim)
+      await new Promise(resolve=>setTimeout(resolve,retryDelays[attempt]!))
+      assert(claim)
+      await reclaimStrayWorkerAgent(claim.executionSessionId)
+     }
+    }
+   }else{
+    item.handle=await ctx.agents.create({sessionId:SessionId(claim.executionSessionId),meta:internalSessionMeta(store,claim.executionSessionId,cwd),...agentOptions})
+   }
    const agent=item.handle.agent
    try{const pm=permissionModeFor(ctx,item.sourceSessionId);syncWorkerSandbox(agent,pm)}catch{/* keep default sandbox */}
    phase='delivery'

@@ -276,4 +276,46 @@ describe('DSH attachment & table parsing regressions',()=>{
    expect(svc.overview({sessionId:'sess-1',taskId:'t-a'}).discoveryDraft).toBeUndefined()
   }finally{db.close()}
  })
+
+ it('auto-detects 2-row merged category headers, maps ipv4_addr, and supports explicit headerRow override',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'cluskit-multirow-'))
+  try{
+   const xlsxPath=join(dir,'bf3-multi-header.xlsx')
+   const zip=buildZip({
+    'xl/workbook.xml':{data:'<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="bf3" sheetId="1" r:id="rId1"/></sheets></workbook>',deflate:true},
+    'xl/_rels/workbook.xml.rels':{data:'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'},
+    'xl/worksheets/sheet1.xml':{data:'<?xml version="1.0"?><worksheet><sheetData>'+
+     '<row r="1"><c r="A1" t="inlineStr"><is><t>A端</t></is></c><c r="B1" t="inlineStr"><is><t>29141</t></is></c><c r="C1" t="inlineStr"><is><t>29142</t></is></c></row>'+
+     '<row r="2"><c r="A2" t="inlineStr"><is><t>hostname</t></is></c><c r="B2" t="inlineStr"><is><t>ipv4_addr</t></is></c><c r="C2" t="inlineStr"><is><t>备注</t></is></c></row>'+
+     '<row r="3"><c r="A3" t="inlineStr"><is><t>bf3-01</t></is></c><c r="B3" t="inlineStr"><is><t>10.2.209.10</t></is></c><c r="C3" t="inlineStr"><is><t>ok</t></is></c></row>'+
+     '<row r="4"><c r="A4" t="inlineStr"><is><t>bf3-02</t></is></c><c r="B4" t="inlineStr"><is><t>bad-ip</t></is></c><c r="C4" t="inlineStr"><is><t>err</t></is></c></row>'+
+     '</sheetData></worksheet>',deflate:true},
+   })
+   await writeFile(xlsxPath,zip)
+   const auto=await parseAssetTableFile({filePath:xlsxPath,filename:'bf3-multi-header.xlsx'})
+   expect(auto.headerRow).toBe(2)
+   expect(auto.autoDetectedHeaderRow).toBe(true)
+   expect(auto.columnMapping).toMatchObject({hostname:'hostname',inbandIp:'ipv4_addr'})
+   expect(auto.needsColumnClarification).toBe(false)
+   expect(auto.stats.totalRows).toBe(2)
+   expect(auto.stats.validRows).toBe(1)
+   expect(auto.stats.invalidCount).toBe(1)
+   expect(auto.rows[0]).toMatchObject({rowNumber:3,hostname:'bf3-01',inbandIp:'10.2.209.10'})
+   expect(auto.anomalies[0]).toMatchObject({rowNumber:4,field:'inbandIp',value:'bad-ip'})
+
+   const csvPath=join(dir,'multi.csv')
+   await writeFile(csvPath,['大类A,大类B,大类C','hostname,ipv4_addr,pod','n-1,10.0.0.5,pod-1'].join('\n'),'utf8')
+   const csvAuto=await parseAssetTableFile({filePath:csvPath,filename:'multi.csv'})
+   expect(csvAuto.headerRow).toBe(2)
+   expect(csvAuto.autoDetectedHeaderRow).toBe(true)
+   expect(csvAuto.rows[0]).toMatchObject({rowNumber:3,hostname:'n-1',inbandIp:'10.0.0.5',pod:'pod-1'})
+
+   const explicit=await parseAssetTableFile({filePath:csvPath,filename:'multi.csv',headerRow:2})
+   expect(explicit.headerRow).toBe(2)
+   expect(explicit.autoDetectedHeaderRow).toBe(false)
+   expect(explicit.rows[0]).toMatchObject({rowNumber:3,hostname:'n-1'})
+  }finally{
+   await rm(dir,{recursive:true,force:true})
+  }
+ })
 })

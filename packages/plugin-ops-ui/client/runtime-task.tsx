@@ -31,6 +31,8 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
  const locked=useRef(false),request=useRef<{fingerprint:string;key:string}|undefined>(undefined),alive=useRef(true)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
  const [waiting,setWaiting]=useState(false)
+ const [promptExpanded,setPromptExpanded]=useState(false)
+ useEffect(()=>{setPromptExpanded(false)},[question.questionId,question.version])
  const binding=eligible?childScope(scope,sessionId,view,question):null
  const submit=async(park?:()=>Promise<void>,signal?:AbortSignal)=>{
   if(waiting!==!!park||signal?.aborted)return
@@ -60,7 +62,15 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
     <h3 id={id+'-prompt'}>{hasLongPrompt?'待补充答复':normalizedPrompt}</h3>
     <Tag tone="warning">与主对话同步</Tag>
    </header>
-   {hasLongPrompt&&<p className="cluskit-answer-summary">{shortHeading}</p>}
+   {hasLongPrompt&&<div className="cluskit-answer-prompt">
+    {promptExpanded
+     ?<div className="cluskit-answer-prompt-full"><OpsMarkdown text={question.prompt}/></div>
+     :<p className="cluskit-answer-summary">{shortHeading}</p>}
+    <Button type="button" size="sm" variant="ghost" className="cluskit-answer-prompt-toggle"
+     aria-expanded={promptExpanded} onClick={()=>setPromptExpanded(v=>!v)}>
+     {promptExpanded?'收起':'展开全文'}
+    </Button>
+   </div>}
    {question.options.length?<div className="cluskit-iq-options" role="group" aria-label="选择答复">
     {question.options.map((option,idx)=>{
      const active=answer===option
@@ -76,9 +86,6 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
      aria-describedby={message?id+'-status':undefined} onChange={event=>{setAnswer(event.target.value);setMessage('')}}/></p>}
    {view.task.controlIntent==='pause'&&<p>任务已暂停；答复会保存，恢复后继续。</p>}
    {waiting&&(binding?<ChildWait key={binding} {...{sessionId,scope,view,question,call,store,answer,busy}} save={(send,signal)=>void submit(send,signal)}/>:<p role="status">当前无法设置等待，请核对任务状态。</p>)}
-   {hasLongPrompt&&<OpsDisclosure title="展开完整说明">
-    <div className="cluskit-dock-summary"><OpsMarkdown text={question.prompt}/></div>
-   </OpsDisclosure>}
    <footer>{(waiting||binding)&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>setWaiting(!waiting)}>{waiting?'返回普通答复':'等待子任务验收'}</Button>}
    {!waiting&&<Button variant="primary" type="submit" disabled={disabled||busy||!answer.trim()}>{busy?'正在保存…':'提交答复'}</Button>}</footer>
    {message&&<p id={id+'-status'} role="status">{message}</p>}
@@ -290,7 +297,7 @@ function HandbackControl({input,runtime}:{input:RuntimeTaskView['inputs'][number
  return <Button type="button" variant="ghost" size="sm" className="cluskit-delegation-handback" title="将这条原始委托交回主助手重新理解并另行分派任务（不会切换当前页面）" disabled={disabled} onClick={()=>runtime.setConfirmHandback(input)}>重新分派此委托</Button>
 }
 
-export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTaskController;compactFocus?:boolean}){
+export function RuntimeTaskFocus({runtime,compactFocus=true,hideQuestions=false}:{runtime:RuntimeTaskController;compactFocus?:boolean;hideQuestions?:boolean}){
  const {enabled,sessionId,taskId,store,call,scope,view,error,busy,message,liveStreams,refresh,disabled,questions,latest,item,reviewWait,ready,currentFailure,pastFailures,history}=runtime
  if(!enabled||!store)return null
  if(!view){
@@ -303,8 +310,8 @@ export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTas
  const hasStreams=liveStreams.length>0
  const hasReviewWait=Boolean(reviewWait)
  const hasObservation=Boolean(view.observation)
- const hasQuestions=questions.length>0
- const hasInputHint=Boolean(view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus)
+ const hasQuestions=!hideQuestions&&questions.length>0
+ const hasInputHint=Boolean(!hideQuestions&&view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus)
  const hasHistory=Boolean(!compactFocus&&history.length>0)
  const hasContent=hasReport||hasWaiting||hasFailure||hasPastFailures||hasStreams||hasReviewWait||hasObservation||hasQuestions||hasInputHint||hasHistory||Boolean(message)||error
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task" style={hasContent?undefined:{display:'contents'}}>
@@ -328,7 +335,7 @@ export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTas
    sessionId={sessionId} view={view} wait={reviewWait} scope={scope} store={store} call={call} refresh={refresh}/>}
   {view.observation&&<ScheduleObservation key={JSON.stringify([sessionId,taskId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
-  {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{runtime.setMessage('答复已保存。');refresh()}}/>)}
+  {!hideQuestions&&questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{runtime.setMessage('答复已保存。');refresh()}}/>)}
   {hasInputHint&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
   {hasHistory&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
    {history.map(report=><div key={report.reportId} className="cluskit-business-card">
