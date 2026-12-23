@@ -516,7 +516,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
        <p>节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
       </div>
      </div>
-     <OpsDataTable
+     <OpsDataTable maxHeight="fit"
       columns={[
        {key:'name',header:'计划名称',render:row=><strong>{row.name}</strong>},
        {key:'scope',header:'作用范围',maxWidth:220,cellTitle:row=>row.scopeText,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},

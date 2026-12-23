@@ -446,7 +446,7 @@ function ReplaySettings({shared,state,bundles,reload,preset}:{shared:Shared;stat
      <span>通过 {pass} / {total}</span></div>
    })}</div>
     <p>候选方案改善 {edition.report.positivePairs} 项 · 退步 {edition.report.regressionPairs} 项 · 违规复用 {edition.report.forbiddenHits} 项</p>
-    <SettingsDisclosure title="逐例结果"><OpsDataTable
+    <SettingsDisclosure title="逐例结果"><OpsDataTable maxHeight="fit"
      columns={[
       {key:'case',header:'用例',render:c=>`${c.index+1} · ${c.scope}`},
       {key:'A',header:'组 A',align:'center',fit:true,render:c=>c.arms.A.passed?'通过':'未通过'},
@@ -591,7 +591,7 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
    {loading&&<p role="status">正在读取分层 Skill 目录…</p>}
    {!loading&&officialSkills.length===0&&bundles.length===0&&<div className="cluskit-sk-empty">暂无已同步或已保存的 Skill。</div>}
    {(officialSkills.length>0||bundles.length>0)&&<div className="cluskit-sk-table-card" data-testid="cluskit-skill-layered-catalog">
-    <OpsDataTable
+    <OpsDataTable maxHeight="fit"
      columns={[
       {key:'name',header:'Skill 名称',render:r=>r.kind==='official'
        ?<strong className="cluskit-sk-mono">{r.item.title}</strong>

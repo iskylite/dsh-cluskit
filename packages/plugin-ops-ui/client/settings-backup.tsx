@@ -334,7 +334,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
             onChange={enabled => void saveScheduleConfig({ ...scheduleConfig, enabled })} />
         </div>
       </div>
-      {snapshots.length > 0 && <OpsDataTable
+      {snapshots.length > 0 && <OpsDataTable maxHeight="fit"
         columns={[
           { key: 'name', header: '快照文件', mono: true, render: s => s.name },
           { key: 'size', header: '大小', mono: true, fit: true, render: s => formatBytes(s.sizeBytes) },

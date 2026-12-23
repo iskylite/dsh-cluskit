@@ -747,7 +747,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     {synced&&<SyncResult diff={report.diff}/>}
     {!row.tools.length&&row.enabled&&<p className="ckm-help">{synced?'服务未返回工具，请检查服务配置。':'点击「同步并 AI 识别域」拉取工具并接入运维助手。'}</p>}
     {row.tools.length>0&&<>
-     <OpsDataTable
+     <OpsDataTable maxHeight="fit"
       columns={[
        {key:'name',header:'工具名称',mono:true,render:t=>{
         const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)

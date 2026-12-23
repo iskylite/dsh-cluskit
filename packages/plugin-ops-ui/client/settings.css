@@ -97,3 +97,6 @@
 .ck-settings-disclosure { min-inline-size: 0; }
 .ck-settings-disclosure [data-disclosure-row] { max-inline-size: 100%; }
 .ck-settings-disclosure-content { padding-block: 8px 2px; min-inline-size: 0; }
+
+/* 设置页表格：纵向滚到头时把滚动交还设置面板，避免两层滚动卡死 */
+.cluskit-settings .ck-ot-scroll { overscroll-behavior-y: auto; }

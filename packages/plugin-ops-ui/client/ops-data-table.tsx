@@ -36,7 +36,8 @@ export interface OpsDataTableProps<T> {
  caption?:ReactNode|undefined
  freezeFirstColumn?:'auto'|'always'|'never'|undefined
  stickyHeader?:boolean|undefined
- maxHeight?:number|string|undefined
+ /** 'fit' = 对齐最近的纵向滚动祖先的可视高度（扣除其内 sticky 头部与分页栏） */
+ maxHeight?:number|string|'fit'|undefined
  compact?:boolean|undefined
  pageSize?:number|undefined
  paginationMode?:'client'|'controlled'|'none'|undefined
@@ -98,6 +99,38 @@ export function OpsDataTable<T>({
  },[effectiveMode,rows,safePage,pageSize])
 
  const scrollRef=useRef<HTMLDivElement>(null)
+ const [fitHeight,setFitHeight]=useState<number|undefined>(undefined)
+ useEffect(()=>{
+  if(maxHeight!=='fit')return
+  const el=scrollRef.current
+  if(!el||typeof window==='undefined')return
+  let parent:HTMLElement|null=el.parentElement
+  while(parent){
+   const oy=getComputedStyle(parent).overflowY
+   if(oy==='auto'||oy==='scroll'||oy==='overlay')break
+   parent=parent.parentElement
+  }
+  const host=parent
+  const measure=()=>{
+   const viewH=host?host.clientHeight:window.innerHeight
+   let reserved=0
+   if(host){
+    for(const s of Array.from(host.querySelectorAll<HTMLElement>('.cluskit-settings-sticky'))){
+     const cs=getComputedStyle(s)
+     reserved+=s.offsetHeight+(parseFloat(cs.marginBlockEnd)||0)
+    }
+   }
+   const pager=el.parentElement?.querySelector<HTMLElement>('.ck-ot-pager')
+   if(pager)reserved+=pager.offsetHeight+8
+   const next=Math.max(160,Math.floor(viewH-reserved-16))
+   setFitHeight(prev=>prev===next?prev:next)
+  }
+  measure()
+  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(measure):undefined
+  if(ro){if(host)ro.observe(host);const st=host?.querySelector<HTMLElement>('.cluskit-settings-sticky');if(st)ro.observe(st)}
+  window.addEventListener('resize',measure)
+  return()=>{ro?.disconnect();window.removeEventListener('resize',measure)}
+ },[maxHeight])
  const [overflowState,setOverflowState]=useState<{overflowX:boolean;scrolledX:boolean}>({overflowX:false,scrolledX:false})
 
  useEffect(()=>{
@@ -133,7 +166,7 @@ export function OpsDataTable<T>({
   }
  }
 
- const scrollStyle:CSSProperties|undefined=maxHeight!==undefined?{maxHeight:toCssSize(maxHeight)}:undefined
+ const scrollStyle:CSSProperties|undefined=maxHeight==='fit'?(fitHeight!==undefined?{maxHeight:`${fitHeight}px`}:undefined):maxHeight!==undefined?{maxHeight:toCssSize(maxHeight)}:undefined
  const showPager=effectiveMode!=='none'&&effectiveTotal>pageSize
 
  const scrollCls=['ck-ot-scroll',compact?'is-compact':'',scrollClassName??''].filter(Boolean).join(' ')

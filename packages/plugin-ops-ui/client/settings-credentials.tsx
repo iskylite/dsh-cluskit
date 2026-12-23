@@ -151,7 +151,7 @@ export function LocalCredentialVault({call}:LocalCredentialVaultProps){
    热备份导出自动剔除密文；严禁将密码或密文写入台账主表、对话消息、LLM Prompt 或归档回执。
   </p>
   {notice&&<div style={{marginBottom:8,fontSize:12,color:'var(--dsh-text-muted,#4b5563)'}} role="status">{notice}</div>}
-  <OpsDataTable
+  <OpsDataTable maxHeight="fit"
    columns={columns}
    rows={rows}
    getRowKey={r=>r.credId}

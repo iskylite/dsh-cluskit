@@ -305,7 +305,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
         {linkedBaseline?<Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditBaseline(linkedBaseline)}>编辑关联配置基线</Button>:
          <Button size="sm" variant="outline" disabled={locked} onClick={beginNewBaseline}>+ 新建配置基线</Button>}
        </div>:<>
-        <OpsDataTable
+        <OpsDataTable maxHeight="fit"
          columns={[
           {key:'instance',header:'配置项',mono:true,render:e=><strong className="cluskit-tpl-item-title">{String(e.instance??'')}</strong>},
           {key:'group',header:'配置域',fit:true,render:e=><span className="cluskit-tpl-item-sub">{String(e.group??'—')}</span>},
@@ -343,7 +343,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
        <div className="cluskit-tpl-table-card-head">
         <h4>配套性能基准与 runc 容器算例（对齐 bench_list + runc_case_list 动态目录）</h4>
        </div>
-       <OpsDataTable
+       <OpsDataTable maxHeight="fit"
         columns={[
          {key:'name',header:'测项 / 算例',mono:true,render:r=>r.kind==='core'?<strong className="cluskit-tpl-mono">{r.item.name}</strong>:<strong className="cluskit-tpl-mono is-runc">{r.row.name||r.row.caseId}</strong>},
          {key:'type',header:'类型与口径',fit:true,render:r=>r.kind==='core'?r.item.type:<Tag tone="info">{r.row.kind==='training'?'runc 训练算例':'runc 推理算例'}</Tag>},
@@ -478,7 +478,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
     <div className="cluskit-tpl-filters">
      {([['all','全部'],['changed','有变化'],['missing','未采到'],['blank','仅勾选空白与新增项']] as const).map(([v,l])=><Button key={v} size="sm" variant={stepFilter===v?'primary':'outline'} onClick={()=>{if(v==='blank')setSeeding(s=>s?{...s,diffs:(s.diffs??[]).map(d=>({...d,selected:d.change==='new'})),candidates:s.candidates.map(c=>{const x=(s.diffs??[]).find(d=>d.key===c.instance);return {...c,selected:!!x&&x.change==='new'}})}:s);setStepFilter(v)}}>{l}</Button>)}
     </div>
-    <OpsDataTable
+    <OpsDataTable maxHeight="fit"
      columns={[
       {key:'pick',header:'覆盖',align:'center',fit:true,render:d=><Checkbox label={'覆盖 '+d.instance} checked={d.selected} onChange={v=>toggleDiff(d.key,v)}/>},
       {key:'instance',header:'基线字段',mono:true,render:d=>d.instance},
