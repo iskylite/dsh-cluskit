@@ -19,6 +19,8 @@ export interface DiscoverySample {
   sampledAt: number
   kind?: 'node' | 'switch'
   hostname?: string
+  /** Original user-specified discovery target (hostname or IP) from the provider row. */
+  target?: string
   address?: string
   serial?: string
   systemUuid?: string
@@ -29,7 +31,7 @@ export interface DiscoverySample {
   /** Identity of the authoritative discovery source, not the target IP or its hostname. */
   sourceKey?: string
   health?: AssetHealth
-  details?: { manufacturer?: string; model?: string; os?: string; kernel?: string; cpu?: string; memoryKiB?: number }
+  details?: { manufacturer?: string; model?: string; os?: string; kernel?: string; cpu?: string; memoryKiB?: number; reportedHostname?: string; nodeType?: string; superpodProduct?: string; bmcAddress?: string }
 }
 export interface DiscoveryBatch {
   batchId: string
@@ -48,7 +50,7 @@ type PrimaryKind = ProofKind | 'unknown'
 type Proof = { kind: ProofKind; value: string; paired: boolean }
 type Normalized = {
   channel: DiscoveryChannel; sampledAt: number; kind: 'node' | 'switch'
-  hostname: string | null; address: string | null; serial: string | null; uuid: string | null; macs: string[]
+  hostname: string | null; target?: string; address: string | null; serial: string | null; uuid: string | null; macs: string[]
   correlation: string | null; sourceKey: string | null; health: AssetHealth | null
   details: NonNullable<DiscoverySample['details']>
 }
@@ -118,20 +120,22 @@ function normalize(o: DiscoverySample): Normalized {
   if (!o || (o.kind !== undefined && o.kind !== 'node' && o.kind !== 'switch') ||
     (o.channel !== 'inband_ssh' && o.channel !== 'outband_redfish') ||
     (o.health !== undefined && !HEALTH.includes(o.health))) return fail('invalid_observation')
-  const address = text(o.address, 64), h = text(o.hostname, 253)
+  const address = text(o.address, 64), h = text(o.hostname, 253), t = text(o.target, 253)
   if (o.permanentMacs !== undefined && (!Array.isArray(o.permanentMacs) || o.permanentMacs.length > 64)) fail('invalid_observation_macs')
   // Allowlisted structured inventory fields only; never persist a credential bag or raw provider response.
   const details: NonNullable<DiscoverySample['details']> = {}
-  for (const k of ['manufacturer', 'model', 'os', 'cpu'] as const) {
+  for (const k of ['manufacturer', 'model', 'os', 'cpu', 'reportedHostname', 'nodeType', 'superpodProduct', 'bmcAddress'] as const) {
     const v = text(o.details?.[k], 256)
     if (v) details[k] = v
   }
   if (o.channel === 'inband_ssh' && kernelRelease(o.details?.kernel)) details.kernel = o.details.kernel
   const memory = o.details?.memoryKiB
   if (typeof memory === 'number' && Number.isSafeInteger(memory) && memory >= 0) details.memoryKiB = memory
+  const hostTarget = t && isIP(t) === 0 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(t) ? t : null
   return {
     channel: o.channel, sampledAt: stamp(o.sampledAt), kind: o.kind ?? 'node',
     hostname: h && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(h) ? h : null,
+    ...(hostTarget ? { target: hostTarget } : {}),
     address: address && isIP(address) !== 0 ? address.toLowerCase() : null,
     serial: canonicalSerial(o.serial), uuid: canonicalUuid(o.systemUuid),
     macs: orderedUnique([o.permanentMac, ...o.permanentMacs ?? []].map(canonicalPermanentMac).filter((x): x is string => x !== null)),
@@ -306,11 +310,44 @@ function link(tx: Tx, ref: string, e: CandidateEvidence, now: number, opts: { ma
         .run(randomUUID(), ref, asset.lifecycle_state!, latest.health, latest.sampledAt, now)
     }
   }
+  const latestInband = e.samples.filter(o => o.channel === 'inband_ssh').sort((a, b) => b.sampledAt - a.sampledAt)[0]
+  const latestAny = [...e.samples].sort((a, b) => b.sampledAt - a.sampledAt)[0]
+  const detailSrc = latestInband?.details ?? latestAny?.details
+  if (detailSrc) {
+    const existing = tx.prepare('SELECT asset_role,attributes_json FROM ops_assets WHERE object_ref=?').get(ref) as { asset_role?: string | null; attributes_json?: string | null } | undefined
+    let attrs: Record<string, unknown> = {}
+    try {
+      const parsed: unknown = existing?.attributes_json ? JSON.parse(String(existing.attributes_json)) : {}
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) attrs = parsed as Record<string, unknown>
+    } catch { attrs = {} }
+    let changed = false
+    for (const k of ['manufacturer', 'model', 'nodeType', 'superpodProduct', 'bmcAddress'] as const) {
+      if (detailSrc[k] && attrs[k] !== detailSrc[k]) { attrs[k] = detailSrc[k]; changed = true }
+    }
+    if (detailSrc.superpodProduct) {
+      if (attrs.isSupernode !== true) { attrs.isSupernode = true; changed = true }
+    } else if (attrs.isSupernode === undefined && detailSrc.nodeType) {
+      attrs.isSupernode = detailSrc.nodeType.startsWith('superpod_')
+      changed = true
+    }
+    const nextRole = detailSrc.nodeType ?? (typeof existing?.asset_role === 'string' && existing.asset_role ? existing.asset_role : null)
+    if (changed || nextRole !== (existing?.asset_role ?? null)) {
+      tx.prepare('UPDATE ops_assets SET asset_role=?,attributes_json=?,updated_at=? WHERE object_ref=?')
+        .run(nextRole, JSON.stringify(attrs), now, ref)
+    }
+  }
 }
 function display(e: CandidateEvidence) {
   const ordered = [...e.samples].sort((a, b) => b.sampledAt - a.sampledAt)
-  return ordered.find(o => o.channel === 'inband_ssh' && o.hostname)?.hostname ??
-    ordered.find(o => o.hostname)?.hostname ?? ordered.find(o => o.address)?.address ??
+  const isHostnameTarget = (s: Normalized) => !!s.target && isIP(s.target) === 0
+  // Hostname vs IP precedence: an explicit user-supplied hostname overrides the node's reported hostname;
+  // when the user supplied an IP, the node's own reported hostname takes precedence.
+  return ordered.find(o => o.channel === 'inband_ssh' && isHostnameTarget(o))?.target ??
+    ordered.find(isHostnameTarget)?.target ??
+    ordered.find(o => o.channel === 'inband_ssh' && o.hostname)?.hostname ??
+    ordered.find(o => o.hostname)?.hostname ??
+    ordered.find(o => o.address)?.address ??
+    ordered.find(o => o.target)?.target ??
     admittedProof(e)?.value ?? e.proofs[0]?.value ?? 'Unknown hardware'
 }
 function quarantined(tx: Tx) {

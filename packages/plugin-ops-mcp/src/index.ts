@@ -37,11 +37,24 @@ const serviceKey = 'cluskitMcpRemote'
 const packageName = '@cluskit/plugin-ops-mcp'
 export const MCP_RECEIPT_TOOL_MAX_LIMIT = 32 * 1024
 
+const PRIORITY_SCHEMA_FIELDS = [
+  'nodes', 'operation', 'select', 'property', 'baseline', 'command', 'script',
+  'both', 'reset', 'save', 'force', 'sync', 'timeout', 'task_id', 'exclude',
+  'list_default', 'interval', 'username', 'password', 'local', 'bmc',
+]
+
 function formatSchemaFields(props: Record<string, unknown>, required: ReadonlySet<string>): string {
   const keys = Object.keys(props)
   if (!keys.length) return ''
-  const shown = keys.slice(0, 12).map(k => (required.has(k) ? `${k}*` : k))
-  if (keys.length > 12) shown.push('...')
+  const rank = (k: string): number => {
+    if (required.has(k)) return -1
+    const idx = PRIORITY_SCHEMA_FIELDS.indexOf(k)
+    return idx === -1 ? PRIORITY_SCHEMA_FIELDS.length : idx
+  }
+  const ordered = [...keys].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const maxShown = 20
+  const shown = ordered.slice(0, maxShown).map(k => (required.has(k) ? `${k}*` : k))
+  if (ordered.length > maxShown) shown.push('...')
   return shown.join(', ')
 }
 
@@ -429,6 +442,7 @@ export async function apply(ctx: Context): Promise<void> {
   const bindings = new Map<Agent, Map<string, Registration>>()
 
   const loaders = new Map<Agent, { grants: Map<string, ExposedTool>; dispose: () => void }>()
+  const loadedBySession = new Map<string, Set<string>>()
   const internalRegistrations = new Map<Agent, Map<string, () => void>>()
   const internalParameters: Record<string, Record<string, unknown>> = {
     cluskit_ledger_query_assets: { type: 'object', additionalProperties: false, properties: {
@@ -522,7 +536,13 @@ export async function apply(ctx: Context): Promise<void> {
           if (!pinned || !item || !sameGrant(pinned,item)) throw Error('tool_not_authorized')
           return item
         })
+        let sessionLoaded = loadedBySession.get(agent.session.id)
+        if (!sessionLoaded) {
+          sessionLoaded = new Set()
+          loadedBySession.set(agent.session.id, sessionLoaded)
+        }
         for (const item of selected) {
+          sessionLoaded.add(item.publicName)
           const old = registered.get(item.publicName)
           if (old && !sameGrant(old.item,item)) throw Error('tool_not_authorized')
           if (!old) {
@@ -619,6 +639,8 @@ export async function apply(ctx: Context): Promise<void> {
       // so multi-step runs stay comfortably inside the 131072-token task budget;
       // the remaining authorized tools can be loaded on demand via mcp_load_tools.
       const inline=new Set(managed.filter(name=>desired.has(name)).slice(0,4))
+      const persisted=loadedBySession.get(agent.session.id)
+      if(persisted){for(const name of persisted)if(desired.has(name))inline.add(name)}
       for(const name of desired.keys())if(!inline.has(name))desired.delete(name)
     }
     for (const [name, item] of desired) {

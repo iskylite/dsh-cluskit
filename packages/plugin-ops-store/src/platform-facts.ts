@@ -3,7 +3,7 @@ import {assertAssistantDisplayIn} from './assistant-identity.ts'
 
 export interface McpToolFact {name:string;description:string;domain:string;domainSource:string;sharedBase:boolean;readonly:boolean;confirmed:boolean;authorized:boolean;valid:boolean;schemaChangedSinceManual:boolean}
 export interface McpConnectionFact {name:string;health:string;enabled:boolean;adapterProfile:string;clusterScope:string;lastHandshake:number|null;registered:number;authorized:number;readonly:number;confirmed:number;available:number;verified:'unknown';domains:string[];domainTags:string[];tools:McpToolFact[]}
-export interface AssetFact {name:string;kind:string;objectRef:string;lifecycle:string;health:string;inbandIp:string|null;outbandIp:string|null;cpu:string|null;memoryKiB:number|null;kernel:string|null;serial:string|null;uuid:string|null;macs:string[];template:string|null;source:string;latestChannel:string|null;sampledAt:number|null;healthSampledAt:number|null}
+export interface AssetFact {name:string;kind:string;objectRef:string;lifecycle:string;health:string;inbandIp:string|null;outbandIp:string|null;model:string|null;assetRole:string|null;superpodProduct:string|null;cpu:string|null;memoryKiB:number|null;kernel:string|null;serial:string|null;uuid:string|null;macs:string[];template:string|null;source:string;latestChannel:string|null;sampledAt:number|null;healthSampledAt:number|null}
 export interface AssetFactResult {query:string;matched:boolean;ambiguous:boolean;expanded:boolean;rows:AssetFact[]}
 
 const connectionHealth=(c:Record<string,unknown>,now:number)=>{
@@ -62,7 +62,7 @@ export function platformFactsSummaryIn(
  const connections=full.connections
   .filter(c=>!connFilter||c.name.toLowerCase().includes(connFilter))
   .map(c=>{
-   const matchingTools=domainFilter?c.tools.filter(t=>t.domain.toLowerCase()===domainFilter):c.tools
+   const matchingTools=domainFilter?c.tools.filter(t=>t.domain.toLowerCase()===domainFilter||t.name.toLowerCase()===domainFilter||t.name.toLowerCase().startsWith(domainFilter+'_')):c.tools
    const base={
     name:c.name,health:c.health,enabled:c.enabled,adapterProfile:c.adapterProfile,clusterScope:c.clusterScope,
     lastHandshake:c.lastHandshake,registered:c.registered,authorized:c.authorized,readonly:c.readonly,
@@ -133,7 +133,11 @@ function assetFactIn(d:Sql,row:Record<string,unknown>):AssetFact{
  const pi=payloadOf(inband?.payload_json),po=payloadOf(outband?.payload_json)
  const di=(pi.details&&typeof pi.details==='object'?pi.details:{}) as Record<string,unknown>
  const dout=(po.details&&typeof po.details==='object'?po.details:{}) as Record<string,unknown>
- const inbandIp=textOf(pi.address,64),outbandIp=textOf(po.address,64)
+ const attrs=payloadOf(row.attributes_json)
+ const inbandIp=textOf(pi.address,64),outbandIp=textOf(po.address,64)??textOf(di.bmcAddress,64)??textOf(attrs.bmcAddress,64)
+ const model=textOf(di.model)??textOf(dout.model)??textOf(attrs.model)
+ const assetRole=textOf(row.asset_role,64)??textOf(di.nodeType,64)??textOf(attrs.nodeType,64)
+ const superpodProduct=textOf(di.superpodProduct,64)??textOf(attrs.superpodProduct,64)
  const memory=(typeof di.memoryKiB==='number'&&Number.isFinite(di.memoryKiB)?di.memoryKiB:typeof dout.memoryKiB==='number'&&Number.isFinite(dout.memoryKiB)?dout.memoryKiB:null)
  const macs=[...new Set([...listOf(pi.macs),...listOf(po.macs)].filter(x=>/^[0-9a-f:]{17}$/iu.test(x)))].slice(0,8)
  const templateRow=d.prepare('SELECT t.name,t.version FROM asset_debug_bindings b JOIN debug_bundle_templates t ON t.template_id=b.template_id AND t.version=b.template_version WHERE b.object_ref=?').get(ref)
@@ -142,7 +146,7 @@ function assetFactIn(d:Sql,row:Record<string,unknown>):AssetFact{
  const mode=String(row.source_mode??'discovered')==='manual'?'手工登记':'发现'
  const channelLabel=latestChannel==='inband_ssh'?'带内采集':latestChannel==='outband_redfish'?'带外采集':''
  return {name:String(row.display_name??row.object_ref??''),kind:String(row.kind??'node'),objectRef:ref,lifecycle:String(row.lifecycle_state??'unknown'),health:String(row.health_state??'unknown'),
-  inbandIp,outbandIp,cpu:textOf(di.cpu)??textOf(dout.cpu),memoryKiB:memory,kernel:textOf(di.kernel)??textOf(dout.kernel)??textOf(pi.kernel)??textOf(po.kernel),serial:textOf(pi.serial)??textOf(po.serial),uuid:textOf(pi.uuid)??textOf(po.uuid),macs,
+  inbandIp,outbandIp,model,assetRole,superpodProduct,cpu:textOf(di.cpu)??textOf(dout.cpu),memoryKiB:memory,kernel:textOf(di.kernel)??textOf(dout.kernel)??textOf(pi.kernel)??textOf(po.kernel),serial:textOf(pi.serial)??textOf(po.serial),uuid:textOf(pi.uuid)??textOf(po.uuid),macs,
   template:templateRow?`${String(templateRow.name)} v${String(templateRow.version)}`:null,source:mode+(channelLabel?' · '+channelLabel:''),latestChannel,
   sampledAt:sampled.length?Math.max(...sampled):null,healthSampledAt:typeof row.health_sampled_at==='number'?row.health_sampled_at:null}
 }
@@ -177,7 +181,7 @@ export function formatAssetFactsTable(result:AssetFactResult){
  const fmtMac=(m:string[])=>m.length?m.slice(0,4).join('、')+(m.length>4?` 等 ${m.length} 个`:''):'—'
  if(result.rows.length===1){
   const r=result.rows[0]!
-  const pairs:[string,string][]=[['名称',r.name],['类型',kindLabels[r.kind]??r.kind],['生命周期',lifecycleLabels[r.lifecycle]??r.lifecycle],['健康',healthStateLabels[r.health]??r.health],['带内IP',r.inbandIp??'—'],['带外IP',r.outbandIp??'—'],['CPU',r.cpu??'—'],['内存',fmtMemory(r.memoryKiB)],['系统内核',r.kernel??'—'],['SN',r.serial??'—'],['UUID',fmtUuid(r.uuid)],['MAC',fmtMac(r.macs)],['绑定模板',r.template??'未绑定'],['来源',r.source],['最近采集时间',fmtTime(r.sampledAt)]]
+  const pairs:[string,string][]=[['名称',r.name],['类型',kindLabels[r.kind]??r.kind],['角色',r.assetRole??'—'],['型号',r.model??'—'],['超节点产品',r.superpodProduct??'—'],['生命周期',lifecycleLabels[r.lifecycle]??r.lifecycle],['健康',healthStateLabels[r.health]??r.health],['带内IP',r.inbandIp??'—'],['带外IP',r.outbandIp??'—'],['CPU',r.cpu??'—'],['内存',fmtMemory(r.memoryKiB)],['系统内核',r.kernel??'—'],['SN',r.serial??'—'],['UUID',fmtUuid(r.uuid)],['MAC',fmtMac(r.macs)],['绑定模板',r.template??'未绑定'],['来源',r.source],['最近采集时间',fmtTime(r.sampledAt)]]
   return ['| 字段 | 值 |','| --- | --- |',...pairs.map(([k,v])=>`| ${k} | ${escapeCell(v)} |`)].join('\n')
  }
  const header='| 节点 | 生命周期 | 健康 | 带内 IP | 带外 IP | CPU | 内存 | 系统内核 | 操作 |'

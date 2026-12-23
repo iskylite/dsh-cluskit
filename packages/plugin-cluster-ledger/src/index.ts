@@ -54,7 +54,7 @@ function observedFacts(raw:unknown){
  const row=input as Record<string,unknown>,details=row.details&&typeof row.details==='object'&&!Array.isArray(row.details)?row.details as Record<string,unknown>:{}
  const facts:Record<string,string|number>={}
  for(const key of ['address','hostname','serial','uuid'])if(typeof row[key]==='string')facts[key]=row[key]
- for(const key of ['manufacturer','model','os','cpu'])if(typeof details[key]==='string')facts[key]=details[key]
+ for(const key of ['manufacturer','model','os','cpu','nodeType','superpodProduct','bmcAddress'])if(typeof details[key]==='string')facts[key]=details[key]
  if(typeof details.memoryKiB==='number'&&Number.isSafeInteger(details.memoryKiB)&&details.memoryKiB>=0)facts.memoryKiB=details.memoryKiB
  return facts
 }

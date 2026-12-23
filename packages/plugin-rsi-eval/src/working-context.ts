@@ -1460,8 +1460,23 @@ export function assembleWorkingContext(
       )!
     })
     if (isFallbackAssets) {
+      const totalRow = safeAll(tx, "SELECT kind, count(*) AS cnt FROM ops_assets WHERE kind IN ('node','pod','switch','accelerator') GROUP BY kind")
+      const totalNodes = Number(totalRow.find((r) => String(r.kind) === 'node')?.cnt ?? 0)
+      const podRows = safeAll(
+        tx,
+        `SELECT p.display_name AS pod, count(*) AS cnt FROM asset_topology_relations r
+         JOIN ops_assets p ON p.object_ref=r.parent_ref AND p.kind='pod'
+         JOIN ops_assets n ON n.object_ref=r.child_ref AND n.kind='node'
+         WHERE r.relation_category='membership' GROUP BY p.display_name ORDER BY p.display_name`,
+      )
+      const podText = podRows.length ? `（${podRows.map((r) => `${String(r.pod)}: ${Number(r.cnt)}`).join('、')}）` : ''
+      const summaryLine = totalNodes > assetLines.length
+        ? [`- 台账总计：节点 ${totalNodes} 台${podText}，以下仅展示最近 ${assetLines.length} 条采样（如需全量请查平台工具/台账）。`]
+        : totalNodes > 0 && podRows.length
+          ? [`- 台账总计：节点 ${totalNodes} 台${podText}。`]
+          : []
       if (recentConclusions.length) appendSection(conclusionSectionHeader, recentConclusions, true)
-      appendSection(assetSectionHeader, assetLines, !recentConclusions.length)
+      appendSection(assetSectionHeader, [...summaryLine, ...assetLines], !recentConclusions.length)
     } else {
       appendSection(assetSectionHeader, assetLines, true)
     }

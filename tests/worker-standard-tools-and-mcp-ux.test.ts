@@ -39,7 +39,7 @@ describe('Worker standard preset tools, MCP schema summary, and receipt cap', ()
         },
       ],
     }
-    expect(summarizeToolSchema(oneOfSchema)).toBe('gather_fw(nodes*, batch, sync) | gather_bmc(nodes*, list)')
+    expect(summarizeToolSchema(oneOfSchema)).toBe('gather_fw(nodes*, sync, batch) | gather_bmc(nodes*, list)')
 
     const flatSchema = {
       type: 'object',

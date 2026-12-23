@@ -29,7 +29,7 @@ import type {ToolDefinition} from '@deepseek-ai/dsh-tools'
 import {resolve as resolvePath,join as joinPath,dirname,basename,sep as pathSep} from 'node:path'
 import {realpathSync} from 'node:fs'
 import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
-import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer.ts'
+import {createJsonFieldExtractor,createStreamSanitizer,redactCredentials,stripLeadingThoughts} from './stream-sanitizer.ts'
 import {normalizeEscapedNewlines} from './markdown-normalize.ts'
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
@@ -161,7 +161,7 @@ const actionProperties={action:{type:'string'},targets:{type:'array',items:{type
 const actionRequired=['action','targets','args','evidence','expected_effect','verify','rollback']
 const jsonOutput={schema:{type:'object' as const,additionalProperties:true},render:(_args:unknown,result:unknown)=>[{type:'text' as const,text:JSON.stringify(result)}]}
 type StageStream=ReturnType<ReturnType<typeof assistantStreams>['begin']>
-interface Resident {stream?:StageStream;stageStream?:boolean;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean;onActivity?:(a:{kind:'tool'|'text'|'stream';toolName?:string;signature?:string})=>void}
+interface Resident {stream?:StageStream;stageStream?:boolean;allowDirectTextReport?:boolean;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean;onActivity?:(a:{kind:'tool'|'text'|'stream';toolName?:string;signature?:string})=>void}
 
 async function workerDirectory(claim:RunRef){
  const parts=['cluskit','workspaces','tasks',claim.taskId,claim.runId]
@@ -215,8 +215,8 @@ const safeFailure=(error:unknown)=>types.isNativeError(error)?/^[a-z_]{2,96}$/u.
 
 
 export const workspaceToolNames=['read','write','edit','grep','glob'] as const
-export const sharedBaseToolNames=['cluset','ping','pping','check','nhc','run','copy','star_status','star_read','star_run','star_cancel','tree_query','tree_pping','tree_probe','tree_run','tree_cancel'] as const
-const sharedBaseReadOnlyTools=new Set(['cluset','ping','pping','check','nhc','star_status','star_read','tree_query','tree_pping','tree_probe'])
+export const sharedBaseToolNames=['cluset','ping','pping','check','nhc','run','copy','star_status','star_read','star_run','star_cancel','tree_query','tree_pping','tree_probe','tree_run','tree_cancel','task_status','task_list','task_stream'] as const
+const sharedBaseReadOnlyTools=new Set(['cluset','ping','pping','check','nhc','star_status','star_read','tree_query','tree_pping','tree_probe','task_status','task_list','task_stream'])
 const credentialWriteTools=new Set(['setssh','setpwd'])
 const fullCapabilityDomain=(domain:CapabilityDomain)=>domain==='incident'||domain==='general'
 
@@ -457,9 +457,9 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
 
 function capabilityPrompt(plan:WorkerCapabilityPlan,actionEnabled=false){
  const factsRef=actionEnabled?'assistant_worker_facts / ':''
- const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解与缺项核实（如“这三个 POD”“按上次方案”“刚生成的日志”“刚才纳管的节点”等，必须先综合查阅资产台账、${factsRef}assistant_worker_platform / assistant_worker_context / assistant_worker_skill、工作区文件、附件、模板/基线与 MCP 工具核实）、范围核对、排除过滤（如“排除 p2c3”）均由你（Worker）自行完成；只有查完所有可用来源后仍明确缺少必要信息或存在歧义时，才调用 assistant_worker_question 向用户追问。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，actions.available=false / work_mandate_unavailable 仅控制语义动作提案工具（assistant_worker_propose_action），不影响已授权 MCP 工具的真实写权限（真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准）。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
+ const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解与缺项核实（如“这三个 POD”“按上次方案”“刚生成的日志”“刚才纳管的节点”等，必须先综合查阅资产台账、${factsRef}assistant_worker_platform / assistant_worker_context / assistant_worker_skill、工作区文件、附件、模板/基线与 MCP 工具核实）、范围核对、排除过滤（如“排除 p2c3”）均由你（Worker）自行完成；只有查完所有可用来源后仍明确缺少必要信息或存在歧义时，才调用 assistant_worker_question 向用户追问。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，actions.available=false / work_mandate_unavailable 仅控制语义动作提案工具（assistant_worker_propose_action），不影响已授权 MCP 工具的真实写权限（真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准）。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。【工具优先级与排障护栏】优先使用专用 MCP 内置工具（如 config_gather / config_update / config_check / discover / bench_run），仅在确认内置工具不支持所需能力或参数时才降级使用 run 执行 CLI；禁止对 /opt、/usr、/etc 等大目录执行无范围递归 grep，禁止 strings 逆向二进制，禁止读取 /root/.bash_history 或翻找宿主机凭据文件；确需通过 run 执行固件更新/升级/编译等长耗时命令时，必须显式传入合理的 timeout（如 1800）或使用异步模式。`
  const nudge=plan.softNudge!==false?'已启用集群 MCP 时，首次用本机 bash 执行 ssh/scp/ipmitool 会返回一次软纠偏提示；':'当前已关闭 MCP 软纠偏，本机 bash 直接按当前权限模式审批；'
- const discoveryGuidance=plan.domain==='discovery'?`【发现与纳管执行 SOP】请直接基于用户原始提问（quote）自主推理目标范围：若含指代（如“刚才纳管的节点”“POD2 的机器”），先调用 ${factsRef}assistant_worker_platform / assistant_worker_context 查出精确节点；若含排除条件（如“排除/除了/跳过某台节点”），调用 assistant_worker_discovery_scan 时传入 excludeTargets。当目标范围明确时直接调用 assistant_worker_discovery_scan（只返回精简计数摘要，明细已落库供前端确认卡分页展示）；若目标范围缺失、有歧义或非法，直接调用 assistant_worker_question 向用户追问补充信息，答复后自动续办。禁止静默纳管入库；扫描完成后必须调用 assistant_worker_report(kind="ready", summary=..., evidenceRefs=["discovery:<leaseId>"])，交由运行时弹出阶段二人工纳管确认卡。summary 只需 1–2 句精简状态摘要，禁止手写重复的节点/POD 明细表，也禁止出现 leaseId UUID 或 running/pending 等内部英文状态码（仅放在 evidenceRefs 字段）。`:''
+ const discoveryGuidance=plan.domain==='discovery'?`【发现与纳管执行 SOP】请直接基于用户原始提问（quote）自主推理目标范围：若含指代（如“刚才纳管的节点”“POD2 的机器”），先调用 ${factsRef}assistant_worker_platform / assistant_worker_context 查出精确节点；若含排除条件（如“排除/除了/跳过某台节点”），调用 assistant_worker_discovery_scan 时传入 excludeTargets。当目标范围明确时直接调用 assistant_worker_discovery_scan（只返回精简计数摘要，明细已落库供前端确认卡分页展示）；若目标范围缺失、有歧义或非法，直接调用 assistant_worker_question 向用户追问补充信息，答复后自动续办。注意：assistant_worker_discovery_scan 当前为只读带内（inband_ssh）发现入口（会自动尝试通过 ipmitool lan print 1/2 采集带外 BMC 地址及型号/角色）；未显式传入带外凭据或规则时，禁止在回复中向用户承诺“已同步采集带外凭据或完成 Redfish 登录”。若需核对历史或远端发现任务进展，可先查阅 assistant_worker_context 中的 externalJobs 或直接调用只读的 task_status / task_list / task_stream。禁止静默纳管入库；扫描完成后必须调用 assistant_worker_report(kind="ready", summary=..., evidenceRefs=["discovery:<leaseId>"])，交由运行时弹出阶段二人工纳管确认卡。summary 只需 1–2 句精简状态摘要，禁止手写重复的节点/POD 明细表，也禁止出现 leaseId UUID 或 running/pending 等内部英文状态码（仅放在 evidenceRefs 字段）。`:''
  const benchmarkGuidance=plan.domain==='benchmark'?'【基准与即席测试 SOP】单点/多测项测试（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / runc）不要求 benchmark_profiles 存在；多测项优先使用 Cluskit2-MCP 的 bench_run（支持 bench_configs 等同 -c 或多步提交），baseline 非必要。有基准按基准阈值判定 PASS/FAIL；无基准照常运行，输出实测数据/矩阵/曲线/run.log 并明确标注「无基线标准 · 仅实测」。【测试能力 3 级路由】① L1 MCP 原生直跑（bench_list/bench_run/runc_exec）→ ② L2 Skill 指南驱动（MCP 无原生工具时查 skill_list/skill_get 与本地 skill_bundles 按指南执行）→ ③ L3 AI 分析 + 用户确认（均无则先调用 assistant_worker_question 给出方案与风险，待用户确认后再执行）。【安全红线】压测/RCCL/HSL 仅允许在实测 hy-smi --showpids 确认 0 计算进程的空闲节点上执行！':''
  const deliveryGuidance=plan.domain==='delivery'?'【一键上线 / POD 正式交付强基线门禁】正式上线交付必须同时核验已存在的配置基线与性能基准。若缺失任一基线，严禁直接执行交付，必须调用 assistant_worker_question 拦截并引导用户绑定组合模板或从健康节点采集建基线。':''
  const configGuidance=plan.domain==='configuration'?'【配置检查与更新 SOP】① 配置检查：有指定/默认基线时优先用只读 config_node(operation="check_node", update_baseline=false) 或 config_check；无基线时用 config_gather / config_node(operation="gather_node", update_baseline=false) 只读采集现状或追问比对基线，严禁写入或重启。② 纯参数类更新（sysctl/NTP/SNMP Trap/BMC 时钟等）：无需文件，有基线或用户给出明确目标值即可发起审批；两者皆缺则调用 assistant_worker_question 追问。③ 固件/驱动/软件包类更新（DCU 驱动/VBIOS、IB/SHCA 驱动固件、BMC/BIOS/PCIeSW 等）：不强求基线，但必填安装包/固件包路径（packagePath）——发起前一次性预检全部条目，如有缺失路径，立即调用 assistant_worker_question 一次性追问补全后再进入审批执行。④ 带内 vs 带外边界：带内仅支持 Cluskit2 内置项；带外固件不局限于内置映射——先通过 BMC 只读查询（如 gather_fw）确认该固件名存在且支持更新，再配合用户提供的固件包路径发起审批（明确标注「仅复位 BMC」或「需重启宿主机」）。':''
@@ -1326,12 +1326,16 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        AND NOT EXISTS(SELECT 1 FROM run_questions q WHERE q.task_id=r.task_id)`)
      .get(claim.taskId,claim.runId,candidate.inputId,claim.sourceSessionId,'assistant:'+claim.sourceSessionId,candidate.content))
    const scopeAdvice=reviewOnly?`这是单次人工复核委托。先用 assistant_worker_context({}) 核读原话，再只用 assistant_worker_question 请用户复核计划来源、版本和目标。prompt 只写“${discoveryReview}”，不用选项。计划是宿主保存的记录，不是附件；材料为空不代表缺少计划。不要索要计划原文、地址、路径或摘要。不得代选目标、批准、扫描或断言已匹配，不报 blocked 或 ready。答复问题不批准扫描。`:'先核对本次原始要求；只给了节点、连接或限制条件，却没有说明要查询什么时，请简短询问缺少的查询项。不能为了补齐要求自动套用场景、替用户指定目标或把连接别名当作版本号。'
+   item.allowDirectTextReport=!domains&&!review&&!reviewOnly
    if(!domains)agentCtx.systemPrompt.section({name:'cluskit-task-worker',order:20,text:`你是独立运维任务 Worker，只负责 task=${claim.taskId}，run=${claim.runId}。
 原始要求与获准输入由本次固定消息及 assistant_worker_context 提供；不得自行猜测未提供的其他任务或现场事实；若上下文中【同会话近期任务结论（只读背景）】已明确给出用户本轮指代的目标集合或前序排查结论，优先直接基于该结论衔接执行，不要退化到未指定目标时的默认资产子图重复排查（仅在时效不明、对象有歧义或用户明确要求重新核实时才复核对应目标）。
 先读取本任务上下文，按已有证据工作。${capability?capabilityPrompt(capability,actionEnabled):'你没有 shell、设备写入、外部网络或任意文件工具。'}
 ${scopeAdvice}
 需要资料或人工决定时调用 assistant_worker_question，它会持久等待并释放执行资源；不得反复询问或自造答案。
-阶段结束或准备向用户展示方案/分析前，**必须**调用 assistant_worker_report（或需要用户拍板/选择/确认方案时调用 assistant_worker_question）提交结构化回执；绝对不要只输出普通文本而不调用这两个工具之一，否则结果无法送达用户并会被判定缺失报告。ready 仅表示阶段成果或只读分析已完成，不等于设备变更成功；若用户要求先给方案确认（plan-first）或需在 auto-review 模式下执行写变更，请先调用动作预演或 assistant_worker_question / assistant_worker_report({kind:"waiting"}) 请求用户确认。对于需要实时远端排查的只读任务，必须实际调用 MCP/只读工具获取回执并填写 evidenceRefs，严禁未查远端就伪报 ready。
+汇报与结束方式（方案 A）：
+- **正常完成 / 只读分析 / 常规汇报**：完成排查或执行后，**直接输出完整的 Markdown 结论正文并自然结束回合即可**，系统会自动采纳你的最终回复作为完成报告（ready）并关联本次工具证据，无需再把长篇正文塞进 assistant_worker_report。
+- **特殊状态或结构化回执才调用工具**：需要用户拍板/选择/补充信息或确认方案时调用 assistant_worker_question；需要挂载外部异步等待（kind:"waiting" 且带 waits）、明确受阻（kind:"blocked"）、执行失败（kind:"failed"）、放弃（kind:"dropped"）、上报阶段进度（kind:"progress"），或需要提交多节点分项成败（targetOutcome/partialFailure）时调用 assistant_worker_report；需要提出写变更动作提案时调用 assistant_worker_propose_action；无法经办 own 输入时调用 assistant_worker_handback。
+最终结论/ready 仅表示阶段成果或只读分析已完成，不等于设备变更成功；若用户要求先给方案确认（plan-first）或需在 auto-review 模式下执行写变更，请先调用动作预演或 assistant_worker_question / assistant_worker_report({kind:"waiting"}) 请求用户确认。对于需要实时远端排查的只读任务，必须实际调用 MCP/只读工具获取回执，严禁未查远端就伪报结论。会弹出交互确认卡的任务（发现纳管、动作审批、跨领域提案、交付门禁）只写 1–2 句精简说明，禁止重复卡内明细表。
 长工作可在实际进入核对要求、比对资料、整理报告阶段时，用 assistant_worker_report({requestKey,kind:"progress",publicStage:"review"|"compare"|"summarize"}) 更新公开进度，不附加 summary。仅报告实际发生的阶段，不发送心跳、工具详情、重试或私密材料。独立重要发现仍用 progress 与 summary。
 长工作可调用 checkpoint 保存进度。问题答案/Wait后继由运行时提供，不重新执行旧输入或旧操作。
 恢复材料的 inputDisposition=included_context 表示旧执行已读但未完成核对的背景；不得将其当作新请求重放。只有 unread 是本次待处理输入，仍受原合同约束。
@@ -1340,8 +1344,8 @@ frozenInputs中的inputMode=context仅为只读背景，没有归属权，不能
 无法经办own输入时可调用assistant_worker_handback并给出原因，它会安全结束本次Run；不得对context归还，归还后不要继续工作或重报成果。
 checkpoint、report、question、ack、handback的requestKey使用本Run内稳定且简短的唯一键；同键重试必须同参。ready报告仍会兼容确认本次真实纳入上下文的输入。
 assistant_worker_context 仅接受 materialId、offset、limit，可用空对象首次读取，不传 requestKey。只能引用实际获得的证据。
-本次索引的skills仅为按需查阅的只读参考（固定版本，不授予设备权限）；不要在任务开始时盲目通读所有Skill，仅在确实需要查阅特定SOP或操作规范时，再用assistant_worker_skill按skillId/offset/limit分段读取（limit最多32768字节，按nextOffset续读并核sha256）；不得猜测其他Skill或改用未列出的版本。
-输出格式：报告 summary 支持标准 Markdown；多条同构数据、多维属性或对比结果优先使用 Markdown 表格展示，简短结论放表格前后，纯叙述或单条信息保持自然段落或列表。`})
+本次索引的skills仅为按需查阅的只读参考（固定版本，不授予设备权限）；不要在任务开始时盲目通读所有Skill，仅在确实需要查阅特定SOP或操作规范时，再用assistant_worker_skill按skillId/offset/limit分段读取（limit最多32768字节，按nextOffset续读并核sha256）；如需读取 Skill 正文引用的二级文档（如 references/*.md），请加载并调用对应 MCP 的 skill_read_file / skill_get；不得猜测其他Skill或改用未列出的版本。
+输出格式：最终回复或报告 summary 均支持标准 Markdown；多条同构数据、多维属性或对比结果优先使用 Markdown 表格展示，简短结论放表格前后，纯叙述或单条信息保持自然段落或列表。`})
    if(inventory)agentCtx.systemPrompt.section({name:'cluskit-dcu-inventory',order:22,text:'本次只查询用户明确指定节点的 DCU 硬件。先调用 assistant_worker_context({}) 读取原始要求，再调用 assistant_worker_report({requestKey:"inventory",kind:"request_dcu_inventory"}) 提交只读提案。不得传入节点、连接、工具参数或结论。'})
    else if(domains)agentCtx.systemPrompt.section({name:'cluskit-domain-proposal',order:22,text:'本次是用户独立委托的能力域只读查询。只允许先调用 assistant_worker_context({}) 读取上下文，再调用 assistant_worker_report({requestKey:"domains",kind:"request_domains"}) 提交提案。宿主核对授权并生成报告。不得填写连接、参数、摘要或推测结果。'})
    if(!domains){
@@ -1432,7 +1436,27 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      }
      const baseContext=runtime.context(claim) as unknown as Record<string,unknown>
      const boundArts=boundArtifactsForClaim(ctx,store,claim)
-     const enriched=boundArts.metadata.length?{...baseContext,attachments:boundArts.metadata}:baseContext
+     const externalJobs=store.readTx(tx=>{
+      const jobs:Array<{sourceKind:string;id:string;remoteJobId:string|null;state:string;reason:string|null;pollCount?:number;updatedAt:number}>=[]
+      try{
+       for(const l of tx.prepare(`SELECT l.lease_id,l.remote_scan_id,l.version,l.settled_at,l.outcome_unknown,l.scheduled_at_utc,o.status AS occ_status,o.reason AS occ_reason,o.finished_at
+        FROM discovery_scan_leases l LEFT JOIN discovery_occurrences o ON o.lease_id=l.lease_id
+        WHERE l.plan_id=? ORDER BY l.scheduled_at_utc DESC,l.rowid DESC LIMIT 5`).all('once:'+claim.taskId)){
+        const settled=l.settled_at!==null&&l.settled_at!==undefined
+        const state=settled?(String(l.occ_status)==='completed'?'completed':'failed'):Number(l.outcome_unknown)===1?'unknown':'running'
+        jobs.push({sourceKind:'discovery_lease',id:String(l.lease_id),remoteJobId:typeof l.remote_scan_id==='string'?l.remote_scan_id:null,state,reason:typeof l.occ_reason==='string'?l.occ_reason:null,pollCount:Number(l.version??1),updatedAt:Number(l.finished_at??l.settled_at??l.scheduled_at_utc??0)})
+       }
+      }catch{}
+      try{
+       for(const o of tx.prepare(`SELECT operation_id,remote_job_id,effect_state,last_poll_at,created_at FROM ops_operations WHERE task_id=? ORDER BY created_at DESC LIMIT 5`).all(claim.taskId)){
+        const eff=String(o.effect_state??'unknown')
+        const state=eff==='completed'?'completed':eff==='failed'?'failed':eff==='unknown'?'unknown':'running'
+        jobs.push({sourceKind:'ops_operation',id:String(o.operation_id),remoteJobId:typeof o.remote_job_id==='string'?o.remote_job_id:null,state,reason:eff,updatedAt:Number(o.last_poll_at??o.created_at??0)})
+       }
+      }catch{}
+      return jobs
+     })
+     const enriched={...baseContext,...(boundArts.metadata.length?{attachments:boundArts.metadata}:{}),...(externalJobs.length?{externalJobs}:{})}
      const full=Buffer.from(JSON.stringify(enriched),'utf8'),offset=q.offset??0,limit=q.limit??32768
      if(offset>full.length||offset<full.length&&(full[offset]!&0xc0)===0x80)throw Error('invalid_worker_context_offset')
      // Chunk boundaries follow UTF-8 code points; the next byte offset is explicit.
@@ -1473,7 +1497,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       domainReportApplied=!receipt.stale
       return receipt
      }})
-   }else agentCtx.tools.register({name:'assistant_worker_report',description:'提交结构化阶段报告。ready表示任务已完成并交付报告；waiting必须包含可核对的Wait引用，否则请用question工具。',
+   }else agentCtx.tools.register({name:'assistant_worker_report',description:'提交结构化阶段报告。普通任务正常完成可直接输出最终 Markdown 结论并结束；需要上报 waiting（必须含可核对 Wait 引用）、blocked、failed、dropped、progress，或提交多节点分项成败 targetOutcome 时调用本工具。',
     parameters:{type:'object',oneOf:[
      {type:'object',properties:{requestKey:{type:'string'},kind:{type:'string',const:'progress'},publicStage:{type:'string',enum:[...stages]}},required:['requestKey','kind','publicStage'],additionalProperties:false},
      {type:'object',properties:{requestKey:{type:'string'},kind:{type:'string',enum:['progress','waiting','ready','blocked','failed','dropped']},summary:{type:'string',description:'面向用户的阶段报告正文，支持标准 Markdown；纯只读/分析报告的多条同构数据或对比结果优先使用 Markdown 表格展示；会弹出交互确认卡的任务（发现纳管、动作审批、跨领域提案、交付门禁）只写 1–2 句精简说明，禁止重复卡内明细表'},evidenceRefs:{type:'array',items:{type:'string'}},partialFailure:{type:'boolean'},targetOutcome:{type:'object',properties:{ok:{type:'array',items:{type:'string'}},failed:{type:'array',items:{type:'string'}}},required:['ok','failed']},waits:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['external_operation','dependency','time']},targetRef:{type:'string'},targetVersion:{type:'integer'},deadlineAt:{type:'integer'}},required:['kind','targetRef','targetVersion'],additionalProperties:false}}},required:['requestKey','kind','summary'],additionalProperties:false}]},output:jsonOutput,
@@ -1517,6 +1541,8 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
  }
  function observeWorkerStream(agent:Agent,item:Resident,claim:WorkerClaim){
   let attempt:string|undefined,index=0,ended=false,closed=false,stepUnverified=false
+  let stepHasToolCall=false,textEmitted=false,textNeedsSeparator=false
+  let textSanitizer:ReturnType<typeof createStreamSanitizer>|undefined
   const toolNames=new Map<number,string>()
   type ToolStream={
    extractor:ReturnType<typeof createJsonFieldExtractor>
@@ -1537,8 +1563,58 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
   })()
   const reset=()=>{
    attempt=undefined;index=0;ended=false;stepUnverified=false
+   stepHasToolCall=false;textEmitted=false;textNeedsSeparator=false
+   textSanitizer?.cancel();textSanitizer=undefined
    for(const t of activeTools.values())t.sanitizer.cancel()
    activeTools.clear();toolNames.clear()
+  }
+  const ensureTextSanitizer=()=>{
+   if(textSanitizer)return textSanitizer
+   textNeedsSeparator=Boolean(item.stream)&&!item.stageStream
+   textSanitizer=createStreamSanitizer({
+    maxBytes:TEXT_OUTPUT_MAX_BYTES,
+    onEmit:delta=>{
+     if(closed||item.terminalReport||stepHasToolCall||!item.allowDirectTextReport)return
+     try{
+      if(store.readTx(tx=>hasPendingInteractiveCardIn(tx,claim.taskId,Date.now()))){
+       textSanitizer?.cancel()
+       return
+      }
+     }catch{/* continue streaming if guard check unavailable */}
+     try{
+      assert(claim)
+      if(item.stream&&item.stageStream){
+       item.stream.beginReport()
+       item.stageStream=false
+       textNeedsSeparator=false
+      }
+      item.stream??=assistantStreams(store).begin({
+       sessionId:item.sourceSessionId,
+       messageId:reportMessageId(claim.assignmentId),
+       attemptId:randomUUID(),
+       ...label?{label}:{},
+       streamKind:'task',
+       threadKey:'task:'+claim.taskId,
+       taskId:claim.taskId,
+      })
+      const lead=textNeedsSeparator?'\n\n':''
+      textNeedsSeparator=false
+      item.stream.append(lead+delta)
+      textEmitted=true
+      stepUnverified=true
+     }catch{
+      textSanitizer?.cancel()
+      if(!item.terminalReport)clearStream(item)
+     }
+    },
+    onCancel:()=>{
+     if(textEmitted&&!item.terminalReport){
+      clearStream(item)
+      textEmitted=false
+     }
+    },
+   })
+   return textSanitizer
   }
   const toolStream=(idx:number,name:string)=>{
    let entry=activeTools.get(idx)
@@ -1625,6 +1701,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
     ended=true
     if(frame.outcome.kind==='committed'&&frame.outcome.eventType==='assistant/message'){
      for(const t of activeTools.values())if(!t.cancelled&&t.kind!=='progress')t.sanitizer.flushSafe()
+     if(!stepHasToolCall&&textSanitizer&&!textSanitizer.cancelled)textSanitizer.flushSafe()
     }else if(stepUnverified&&!item.terminalReport){
      clearStream(item)
     }
@@ -1632,11 +1709,26 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    }
    index++
    const c=frame.chunk
-   if(c.type==='tool-call-delta'){
-    if(c.name)toolNames.set(c.index,c.name)
-    const name=toolNames.get(c.index)
-    if(name==='assistant_worker_report'||name==='assistant_worker_question'){
-     toolStream(c.index,name).extractor.push(c.argumentsDelta)
+   if(c.type==='tool-call-delta'||(c.type==='block-start'&&c.blockType==='tool-call')||(c.type==='block-end'&&c.block.type==='tool-call')){
+    stepHasToolCall=true
+    if(textSanitizer){
+     textSanitizer.cancel()
+     textSanitizer=undefined
+    }
+    if(textEmitted&&!item.terminalReport){
+     clearStream(item)
+     textEmitted=false
+    }
+    if(c.type==='tool-call-delta'){
+     if(c.name)toolNames.set(c.index,c.name)
+     const name=toolNames.get(c.index)
+     if(name==='assistant_worker_report'||name==='assistant_worker_question'){
+      toolStream(c.index,name).extractor.push(c.argumentsDelta)
+     }
+    }
+   }else if(c.type==='text-delta'){
+    if(item.allowDirectTextReport&&!stepHasToolCall&&c.text){
+     ensureTextSanitizer().push(c.text)
     }
    }else if(c.type==='finish'&&c.reason.kind!=='stop'&&c.reason.kind!=='tool-calls'){
     if(stepUnverified&&!item.terminalReport)clearStream(item)
@@ -1768,22 +1860,44 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      const tail=at>=0?events.slice(at+1):events
      const endEvent=tail.findLast((e):e is Extract<typeof tail[number],{type:'turn/end'}> =>e.type==='turn/end')
      const turnEndReason:TurnEndReason|undefined=endEvent?.data.reason
-     const recentTexts=tail.filter(e=>e.type==='assistant/message').flatMap(e=>{
-      const blocks=(e.data as {content?:Array<{type?:string;text?:string}>})?.content
-      if(!Array.isArray(blocks))return []
-      const text=blocks.filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text!).join('\n').trim()
+     const assistantMessages=tail.filter(e=>e.type==='assistant/message')
+     const extractBlocks=(e:typeof assistantMessages[number]):ReadonlyArray<{type?:string;text?:string}>=>{
+      const d=e.data as {message?:{content?:ReadonlyArray<{type?:string;text?:string}>};content?:ReadonlyArray<{type?:string;text?:string}>}
+      return Array.isArray(d?.message?.content)?d.message.content:Array.isArray(d?.content)?d.content:[]
+     }
+     const recentTexts=assistantMessages.flatMap(e=>{
+      const text=extractBlocks(e).filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text!).join('\n').trim()
       return text?[text]:[]
      })
-     const diag=await diagnoseWorkerFailure({
-      ctx,store,claim,
-      ...(turnEndReason?{turnEndReason}:{}),
-      ...(lastRequestError?{requestError:lastRequestError}:{}),
-      ...(lastAgentError?{agentError:lastAgentError}:{}),
-      recentAssistantTexts:recentTexts,
-     })
-     const reportKind=diag.exitReason==='blocked'?'blocked':'failed'
-     persistReport(item,diag.generatedBy==='watchdog'?'host:watchdog':'host:exit',{kind:reportKind,summary:diag.summary})
-     options.onOutput?.(item.sourceSessionId)
+     let adoptedDirectText=false
+     if(item.allowDirectTextReport&&turnEndReason?.kind==='completed'&&!lastRequestError&&!lastAgentError){
+      const lastAssistant=assistantMessages.at(-1)
+      const lastBlocks=lastAssistant?extractBlocks(lastAssistant):[]
+      if(lastAssistant&&!lastBlocks.some(b=>b.type==='tool-call')){
+       const rawFinalText=lastBlocks.filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text!).join('\n')
+       let finalSummary=redactCredentials(stripLeadingThoughts(rawFinalText)).replace(/\0/g,'').trim()
+       if(Buffer.byteLength(finalSummary,'utf8')>TEXT_OUTPUT_MAX_BYTES){
+        finalSummary=Buffer.from(finalSummary,'utf8').subarray(0,TEXT_OUTPUT_MAX_BYTES-3).toString('utf8').replace(/\uFFFD+$/u,'')+'…'
+       }
+       if(finalSummary.length>0){
+        persistReport(item,'host:direct-text',{kind:'ready',summary:finalSummary})
+        options.onOutput?.(item.sourceSessionId)
+        adoptedDirectText=true
+       }
+      }
+     }
+     if(!adoptedDirectText){
+      const diag=await diagnoseWorkerFailure({
+       ctx,store,claim,
+       ...(turnEndReason?{turnEndReason}:{}),
+       ...(lastRequestError?{requestError:lastRequestError}:{}),
+       ...(lastAgentError?{agentError:lastAgentError}:{}),
+       recentAssistantTexts:recentTexts,
+      })
+      const reportKind=diag.exitReason==='blocked'?'blocked':'failed'
+      persistReport(item,diag.generatedBy==='watchdog'?'host:watchdog':'host:exit',{kind:reportKind,summary:diag.summary})
+      options.onOutput?.(item.sourceSessionId)
+     }
     }catch{/* A paused, replaced or late assignment has no authority to change the current Run. */}
    }
   }catch(error){

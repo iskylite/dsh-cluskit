@@ -39,15 +39,27 @@ function rowSample(provider:string,lease:string,row:Record<string,unknown>):Disc
    (serial&&serial===peerSerial||computerSystem&&uuid&&uuid===peerUuid||shared.length===1)?limited:undefined
  const correlation=paired?'pair:'+identityHash(lease,target,serial??uuid??shared[0]):undefined
  const result:DiscoverySample[]=[]
+ const targetIsIp=isIP(target)!==0
  function sample(channel:DiscoverySample['channel'], o:Record<string,unknown>, kind:'node'|'switch', address:unknown, rel?:string, trust=true):DiscoverySample{
    const macs=trust&&Array.isArray(o.permanent_ethernet_macs)?o.permanent_ethernet_macs.flatMap(value=>typeof value==='string'?[{value,permanent:true,physicalEthernet:true}]:[]):[]
    const memory=channel==='inband_ssh'?num(o.memory_bytes):num(o.memory_gib)
    const ip=typeof address==='string'&&isIP(address)>0?address:undefined
    const health=typeof o.health==='string'?o.health.toUpperCase():''
-   return {channel,sampledAt,kind,sourceKey:'mcp:'+provider,...optionalText('hostname',o.hostname),...optionalText('address',ip),
+   const reported=str(o.hostname)
+   // Hostname vs IP precedence:
+   // - If user target is a hostname, in-band hostname uses target and preserves differing reported hostname in details.
+   // - If user target is an IP, keep the node's own reported hostname.
+   // - Out-of-band BMC records keep target for scope ownership without overwriting the node's primary name.
+   const effectiveHostname=channel==='inband_ssh'&&!targetIsIp?target:reported
+   const reportedDetail=channel==='inband_ssh'&&!targetIsIp&&reported&&reported!==target?{reportedHostname:reported}:{}
+   const nodeType=channel==='inband_ssh'?str(o.node_type):undefined
+   const superpodProduct=channel==='inband_ssh'?str(o.superpod_product):undefined
+   const bmcAddress=channel==='inband_ssh'&&typeof o.bmc_address==='string'&&isIP(o.bmc_address)>0?o.bmc_address:undefined
+   return {channel,sampledAt,kind,sourceKey:'mcp:'+provider,...optionalText('target',target),...optionalText('hostname',effectiveHostname),...optionalText('address',ip),
      ...(trust?{...optionalText('serial',o.serial),...(kind==='node'?optionalText('systemUuid',o.uuid):{}),permanentMacs:macs}:{}),
      ...optionalText('deviceCorrelation',rel),...(health==='OK'?{health:'healthy'}:health==='WARNING'?{health:'degraded'}:health==='CRITICAL'?{health:'unhealthy'}:{}),
-     details:{...optionalText('manufacturer',o.manufacturer),...optionalText('model',o.model),...optionalText('os',o.os),
+     details:{...optionalText('manufacturer',o.manufacturer),...optionalText('model',o.model),...optionalText('os',o.os),...reportedDetail,
+      ...(nodeType?{nodeType}:{}),...(superpodProduct?{superpodProduct}:{}),...(bmcAddress?{bmcAddress}:{}),
       ...(trust&&channel==='inband_ssh'&&row.status==='succeeded'&&!channels.ssh?optionalText('kernel',o.kernel):{}),
       ...optionalText('cpu',o.cpu??o.processor_model),...(memory===undefined?{}:{memoryKiB:channel==='inband_ssh'?Math.floor(memory/1024):memory*1024*1024})}}
  }

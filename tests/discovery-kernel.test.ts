@@ -85,7 +85,7 @@ it('shows the observed kernel to the owner with no new read, assessment, change 
  const f=await fixture(),before=readFileSync(f.wire,'utf8')
  const changes=()=>f.db.readTx(d=>d.prepare('SELECT total_changes() AS n').get())
  const count=changes(),detail=f.detail(),o=detail.observations[0]!
- expect(o.facts).toEqual({address:ip,serial:'HOST-10',os:'Display Only',kernel})
+ expect(o.facts).toEqual({address:ip,serial:'HOST-10',os:'Display Only',kernel,nodeType:'superpod_compute'})
  expect(f.read()).toEqual({observationId:o.observation_id,kernel})
  expect(JSON.stringify(detail)).not.toMatch(/never-expose|credential|catalogDigest|compliant|payload_json|binding_json/)
  for(const actor of ['guest','worker','model','non-owner'])expect(()=>f.detail(actor)).toThrow('ledger_owner_required')
@@ -120,7 +120,7 @@ it('never falls back to a prior kernel after a missing or malformed observation'
   expect(f.read()).toBeUndefined()
   expect(JSON.stringify(f.detail())).not.toContain('kernel')
   const latest=f.db.readTx(d=>d.prepare("SELECT payload_json FROM discovery_observations ORDER BY received_at DESC,rowid DESC LIMIT 1").get())
-  expect(JSON.parse(String(latest?.payload_json)).details).toEqual({os:'Display Only'})
+  expect(JSON.parse(String(latest?.payload_json)).details).toEqual({os:'Display Only',nodeType:'superpod_compute'})
  }
 })
 
