@@ -68,6 +68,7 @@ git submodule update --init --recursive
 - [06-插件开发排期与验收矩阵](docs/SPEC/06-插件开发排期与验收矩阵.md) — 6 个插件包结构、`cordis.patch.yml` 装配模板、3 阶段（6–8 周）开发排期与完整回归验收矩阵
 - [07-统一对象模型上下文与记忆RSI规范](docs/SPEC/07-统一对象模型上下文与记忆RSI规范.md) — 「轻量 UModel 骨架 + 强约束业务本体」对象体系、位置/归属/依赖/日志/故障/占用联查、`ContextManifest` 发送门禁、实体锚定持久记忆与变更漂移（`stale`）联动闭环
 - [09-双层认知与持久运行时全流程设计](docs/SPEC/09-双层认知与持久运行时全流程设计.md) — 修订设计（尚未实现）：有界 Router、运行时直接派发、独立任务 Worker、运维主线与异常支线、Skill 人工签发；[源码核对依据](docs/verification/architecture-flow-audit.md)。
+- [领域专家能力扩展指南（MCP + Skill + 归域治理）](docs/领域专家能力扩展指南.md) — 面向外部协作者：如何通过接入 MCP Server、归域授权与领域 `SKILL.md` 零代码构建可插拔的领域专家能力，以及源码级深度扩展与未来 Expert Pack 演进方案。
 
 ## 工程落地总装文档（`docs/IMPL/`，代码级单一事实源）
 
