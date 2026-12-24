@@ -14,7 +14,7 @@ interface Completion {ownerCAS:OwnerActionCAS;expectedGeneration:number;expected
 interface Status {canPreviewCompensation?:boolean;servingPlanId:string;taskId:string;scopeKind:'node'|'pod';targetRef:string;revision:number;controlRevision:number;generation:number;state:string;reason?:string|null;nhcEvidenceId:string|null;members:Member[];actionPreview?:WorkPreview|null;workPreview?:WorkPreview|null;actionReviewId?:string|null;reservationIds:string[];completion?:Completion|null}
 interface IncidentHandoff {incidentHandoffKey:string;incidentId:string;checkedAt:number}
 interface Delivery {deliveryId?:string;revision:number;stage:string;acceptanceId?:string}
-const labels:Record<string,string>={prepared:'计划已保存',awaiting_nhc:'等待独立健康复检',nhc_pending:'等待独立健康复检',awaiting_approval:'等待预演与批准',ready:'可以预演',activating:'正在执行准入',observing:'观察业务稳定窗口',running:'正在执行与核验',verifying:'独立核验中',stabilizing:'观察业务稳定窗口',ready_to_finalize:'等待确认完成交付',completed:'交付已完成',activated:'交付已完成',review_required:'需要重新核对',cancelled:'已停止新派发',paused:'已暂停',stopped:'已停止新派发',unknown:'原作业待核对',failed:'需要核对失败与责任',blocked:'条件尚未满足',compensating:'正在摘流量补偿'}
+const labels:Record<string,string>={prepared:'计划已保存',awaiting_nhc:'等待独立健康复检',nhc_pending:'等待独立健康复检',awaiting_approval:'等待预演与批准',ready:'可以预演',activating:'正在执行准入',observing:'观察业务稳定窗口',running:'正在执行与核验',verifying:'独立核验中',stabilizing:'观察业务稳定窗口',ready_to_finalize:'等待确认完成交付',completed:'交付已完成',activated:'交付已完成',review_required:'需要重新核对',cancelled:'已停止新任务',paused:'已暂停',stopped:'已停止新任务',unknown:'远端状态待确认',failed:'需要核对失败与责任',blocked:'条件尚未满足',compensating:'正在切出流量并恢复'}
 const reason=(value:string)=>{
  if(/probe/u.test(value))return '尚缺少已审核的独立业务探针，或业务探针尚未通过。'
  if(/nhc/u.test(value))return '等待本次独立健康复检；健康结果不能代替业务准入。'
@@ -24,7 +24,7 @@ const reason=(value:string)=>{
  if(/stale|revision|changed|generation|conflict/u.test(value))return '对象、方案或控制版本已变化，请刷新后重新核对。'
  return '仍有必需条件未满足，请核对当前计划和原始证据。'
 }
-const progress=(member:Member)=>`执行：${{pending:'尚未执行',unknown:'结果未明',applied:'已有执行回执',failed:'失败'}[member.applied]??'待核对'}；现场：${{unknown:'未知',serving:'已观测准入',offline:'已观测离线'}[member.observed]??'待核对'}；业务验证：${member.verified?'已通过':'尚未通过'}`
+const progress=(member:Member)=>`执行：${{pending:'尚未执行',unknown:'结果未明',applied:'已有执行结果',failed:'失败'}[member.applied]??'待核对'}；现场：${{unknown:'未知',serving:'已观测准入',offline:'已观测离线'}[member.observed]??'待核对'}；业务验证：${member.verified?'已通过':'尚未通过'}`
 
 /** The existing native ActionCard owns approval. This dialog only prepares,
  * reads and controls the durable serving plan; it never performs a device call. */
@@ -128,9 +128,9 @@ export function ServingPlan({open,sessionId,benchmarkTaskId,targetRef,targetName
      {plan.completion?.ready&&<Button type="button" variant="primary" disabled={disabled} onClick={()=>void submit('finalize')}>确认完成交付</Button>}
      <Button type="button" variant="primary" disabled={disabled} onClick={()=>void submit('preview')}>生成准入预演</Button>
      {preview&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>void showCard(plan).catch(error=>notify(reason(error instanceof Error?error.message:'')))}>在会话中查看预演</Button>}
-     <Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('pause')}>暂停新派发</Button>
+     <Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('pause')}>暂停后续步骤</Button>
      <Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('run')}>继续推进</Button>
-     <ConfirmAction type="button" variant="outline" disabled={disabled} confirmation={{title:'停止新派发',description:'原作业继续按原键核对，保留真实服务观测与未结维护责任。',confirmLabel:'停止新派发',key:JSON.stringify([plan.servingPlanId,plan.revision,plan.controlRevision,generation])}} onConfirm={()=>void submit('stop')}>停止新派发</ConfirmAction>
+     <ConfirmAction type="button" variant="outline" disabled={disabled} confirmation={{title:'停止后续步骤',description:'已发出的作业会继续跟踪结果，保留服务观测与维护记录。',confirmLabel:'停止后续步骤',key:JSON.stringify([plan.servingPlanId,plan.revision,plan.controlRevision,generation])}} onConfirm={()=>void submit('stop')}>停止后续步骤</ConfirmAction>
      {plan.canPreviewCompensation===true&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('compensate')}>生成摘流量补偿预演</Button>}
     </>:<Button type="button" variant="primary" disabled={disabled||loadFailed||!selected?.ready||delivery?.stage!=='accepted'} onClick={()=>void submit('prepare')}>{handoff?'关联事故并建立交付计划':'建立实际交付计划'}</Button>}
    </footer>

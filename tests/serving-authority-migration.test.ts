@@ -29,7 +29,9 @@ function assertPreserved(d:DatabaseSync,before:Record<string,Record<string,unkno
   }
   const normalized=table==='action_plans'&&dropActionPlanCols.length
    ?actual.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!dropActionPlanCols.includes(key))))
-   :actual
+   :table==='task_reason_specs'
+    ?actual.filter(row=>!['external_operation_running','waiting_time'].includes(String(row.code)))
+    :actual
   expect(normalized,table).toEqual(expected)
  }
 }

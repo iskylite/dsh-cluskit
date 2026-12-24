@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { clearPendingReset, collectCluskitSessionIdsIn, deleteSnapshot, disjoint, executeOnlineReset, exportHotArchive, importAndRestore, inspectArchive, isFullResetScopes, listSnapshots, normalizeResetScopes, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, resolveSnapshotPath, writePendingReset, type OpsStore, type PendingResetMarker, type ResetScope } from '@cluskit/plugin-ops-store'
+import { clearPendingReset, collectCluskitSessionIdsIn, deleteSnapshot, disjoint, executeOnlineReset, exportHotArchive, importAndRestore, inspectArchive, isFullResetScopes, listSnapshots, normalizeResetScopes, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, resolveSnapshotPath, writePendingReset, type OpsDatabase, type OpsStore, type PendingResetMarker, type ResetScope } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
@@ -53,11 +53,62 @@ function archiveTarget(home:string,path:string,action:'backup'|'restore'){
   const digest=action==='restore'?readManifest(real).digest:null
   return {real,digest}
 }
+export interface AutoBackupTickResult {
+  triggered: boolean
+  exportedPath?: string
+  pruned: number
+  reason?: string
+}
+
+const formatLocalDate = (ms: number): string => {
+  const d = new Date(ms)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+const formatLocalTime = (ms: number): string => {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/**
+ * Scheduled hot-backup tick consuming `assistant_settings.backup_schedule`.
+ * Triggers at most once per local calendar day at/after `dailyAt`, writes an
+ * `auto` hot archive, and prunes older `auto` snapshots beyond `retention`.
+ */
+export function runAutoBackupTick(db: OpsDatabase, home: string, now = Date.now()): AutoBackupTickResult {
+  const row = db.readTx(d => d.prepare("SELECT value FROM assistant_settings WHERE key='backup_schedule'").get() as { value?: unknown } | undefined)
+  if (typeof row?.value !== 'string') return { triggered: false, pruned: 0, reason: 'disabled' }
+  let cfg: Partial<BackupScheduleConfig> | null = null
+  try { cfg = JSON.parse(row.value) as Partial<BackupScheduleConfig> } catch { return { triggered: false, pruned: 0, reason: 'invalid_config' } }
+  if (!cfg || cfg.enabled !== true) return { triggered: false, pruned: 0, reason: 'disabled' }
+  if (typeof cfg.dailyAt !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(cfg.dailyAt)) {
+    return { triggered: false, pruned: 0, reason: 'invalid_config' }
+  }
+  const retention = typeof cfg.retention === 'number' && Number.isSafeInteger(cfg.retention) && cfg.retention >= 1 && cfg.retention <= 30 ? cfg.retention : 7
+  if (db.getRuntimeState().recovery_quarantine !== 0) return { triggered: false, pruned: 0, reason: 'quarantined' }
+  const today = formatLocalDate(now)
+  const hhmm = formatLocalTime(now)
+  if (hhmm < cfg.dailyAt) return { triggered: false, pruned: 0, reason: 'before_schedule_time' }
+  const lastRow = db.readTx(d => d.prepare("SELECT value FROM assistant_settings WHERE key='backup_schedule_last_run'").get() as { value?: unknown } | undefined)
+  if (lastRow?.value === today) return { triggered: false, pruned: 0, reason: 'already_ran_today' }
+  const exported = exportHotArchive(db, home, undefined, 'auto')
+  db.writeTx(d => d.prepare("INSERT OR REPLACE INTO assistant_settings VALUES('backup_schedule_last_run',?)").run(today))
+  let pruned = 0
+  const autoSnaps = listSnapshots(home).filter(s => s.name.startsWith('auto-'))
+  for (const stale of autoSnaps.slice(retention)) {
+    try { if (deleteSnapshot(home, stale.name)) pruned++ } catch { /* ignore concurrent delete */ }
+  }
+  return { triggered: true, exportedPath: exported.path, pruned }
+}
+
 export class SettingsBackup {
   constructor(private readonly store: Access, private readonly home: () => string = resolveDshHome,
     private readonly env: NodeJS.ProcessEnv = process.env, private readonly canLock = typeof process.getuid === 'function',
     private readonly launch = (!process.versions.electron && !process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null,
-    private readonly launchReset = (!process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null) {}
+    private readonly launchReset = (!process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null,
+    private readonly onAfterRestore?: () => void | Promise<void>) {}
 
   status(): BackupSettingsStatus {
     const home=this.home(),scheduleSupported=this.canLock && this.launch!==null
@@ -208,10 +259,12 @@ export class SettingsBackup {
     return inspectArchive(pathText(archivePath))
   }
 
-  importAndRestore(request: unknown) {
+  async importAndRestore(request: unknown) {
     const { archivePath } = fields(request, 'archivePath')
     if (!this.store.rawDb) return fail('hot_restore_unavailable')
-    return importAndRestore(this.store.rawDb, pathText(this.home()), pathText(archivePath))
+    const result = importAndRestore(this.store.rawDb, pathText(this.home()), pathText(archivePath))
+    try { await this.onAfterRestore?.() } catch { /* post-restore pool invalidation is best-effort */ }
+    return result
   }
 
   listSnapshots(request: unknown) {
@@ -246,7 +299,15 @@ export class SettingsBackupRemote extends TypertRemoteService {
   private readonly backupStore: SettingsBackup
   constructor(ctx: Context) {
     super(ctx, serviceKey, { namespace: settingsBackupNamespace })
-    this.backupStore = new SettingsBackup(ctx.cluskitDb, resolveDshHome, process.env, typeof process.getuid === 'function')
+    this.backupStore = new SettingsBackup(
+      ctx.cluskitDb,
+      resolveDshHome,
+      process.env,
+      typeof process.getuid === 'function',
+      undefined,
+      undefined,
+      async () => { await ctx.get('opsMcp')?.resetRuntimePools?.('restore_invalidated') },
+    )
   }
   private owner() {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') return fail('backup_owner_required')
@@ -384,6 +445,7 @@ function registerBackupHttpRoutes(ctx: Context) {
             throw Error('missing_restore_source')
           }
           const result = importAndRestore(db, home, archivePath)
+          try { await ctx.get('opsMcp')?.resetRuntimePools?.('restore_invalidated') } catch { /* best-effort */ }
           if (cleanupToken) {
             const u = uploadedArchives.get(cleanupToken)
             if (u) rmSync(u.dir, { recursive: true, force: true })
@@ -401,4 +463,12 @@ function registerBackupHttpRoutes(ctx: Context) {
 export async function registerSettingsBackup(ctx: Context) {
   await ctx.plugin(SettingsBackupRemote)
   registerBackupHttpRoutes(ctx)
+  const rawDb = ctx.cluskitDb.rawDb
+  if (rawDb && ctx.cluskitDb.controlPlane?.role !== 'ui') {
+    const timer = setInterval(() => {
+      try { runAutoBackupTick(rawDb, resolveDshHome()) } catch { /* keep timer alive */ }
+    }, 60_000)
+    timer.unref?.()
+    ctx.effect(() => () => clearInterval(timer), 'Cluskit: close auto hot-backup timer')
+  }
 }

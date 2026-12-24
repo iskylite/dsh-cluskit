@@ -258,7 +258,9 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
     <h2 title={summary} style={{margin:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tool?`${tool} · ${summary}`:summary}</h2>
     <small>{activityLabel(active)}{callIdVal?` · ${callIdVal.slice(0,24)}`:''}</small>
    </div>
-   <Tag tone={failed?'danger':'success'}>{failed?'未能处理':'执行正常'}</Tag>
+   <Tag tone={failed?'danger':active.status==='waiting'||active.status==='unknown'?'warning':active.status==='running'?'info':active.status==='cancelled'?'neutral':'success'}>
+    {failed?'未能处理':active.status==='waiting'?'等待处理':active.status==='running'?'运行中':active.status==='cancelled'?'已取消':active.status==='unknown'?'结果未知':'执行正常'}
+   </Tag>
   </header>
   {failed&&<section className="cluskit-dock-box cluskit-trace-error-card" role="alert" data-testid="cluskit-trace-error-card"
    style={{borderColor:'var(--dsw-alias-state-error-primary, #dc2626)',background:'color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 6%, transparent)'}}>

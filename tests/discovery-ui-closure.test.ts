@@ -28,6 +28,7 @@ import { taskStatusZh } from '../packages/plugin-ops-ui/client/plain-labels.ts'
 import { DualPromptCard } from '../packages/plugin-ops-ui/client/task-detail/DualPromptCard.tsx'
 import { WorkerHistoryReplay } from '../packages/plugin-ops-ui/client/worker-projection-tab.tsx'
 import { DockDataService } from '../packages/plugin-ops-ui/src/dock-data.ts'
+import { OpsUiService } from '../packages/plugin-ops-ui/src/service.ts'
 import type { TaskItem } from '../packages/plugin-ops-ui/src/contract.ts'
 
 const req = createRequire(new URL('../packages/plugin-ops-ui/package.json', import.meta.url))
@@ -243,6 +244,100 @@ describe('discovery & worker UI closure', () => {
     expect(slim.connections[0]!.toolNames).toHaveLength(20)
     expect(filtered.detailed).toBe(true)
     expect('tools' in filtered.connections[0]!).toBe(true)
+    db.close()
+  })
+
+  it('renders Background-1 under Worker-1 for standalone task and flow items with operation children', () => {
+    const opChild = {
+      kind: 'operation' as const,
+      id: 'discovery_lease:lease-1',
+      remoteJobId: 'discover-20261223T050349-1108558-1',
+      label: '资产发现',
+      status: 'completed',
+    }
+    const task = makeTask({
+      code: 'T-0001',
+      worker: { state: 'completed', summary: '已发现 30 台' },
+      children: [opChild],
+    })
+    const taskHtml = renderToStaticMarkup(
+      createElement(TaskActivityContent, {
+        itemId: 'task:' + task.id,
+        items: [task],
+        flows: [],
+        openTask: () => true,
+        openProjection: () => {},
+      }),
+    )
+    expect(taskHtml).toContain('Worker-1 · 发现 p1c0')
+    expect(taskHtml).not.toContain('Worker-1 · T-0001')
+    expect(taskHtml).toContain('Background-1 · 资产发现')
+    expect(taskHtml).toContain('discover-20261223T050349-1108558-1')
+
+    const flow = {
+      flowId: 'flow-1',
+      sessionId: 'assistant',
+      title: '发现流程',
+      pattern: 'sequential' as const,
+      status: 'running' as const,
+      revision: 1,
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+      nodes: [{
+        nodeKey: 'n1',
+        flowId: 'flow-1',
+        title: '发现 p2c0',
+        kind: 'worker' as const,
+        status: 'running' as const,
+        taskId: task.id,
+        orderIndex: 0,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+      }],
+      edges: [],
+    }
+    const flowHtml = renderToStaticMarkup(
+      createElement(TaskActivityContent, {
+        itemId: 'flow:' + flow.flowId,
+        items: [task],
+        flows: [flow as never],
+        openTask: () => true,
+        openProjection: () => {},
+      }),
+    )
+    expect(flowHtml).toContain('Worker-1')
+    expect(flowHtml).toContain('Background-1 · 资产发现')
+  })
+
+  it('includes discovery_scan_leases as operation children in OpsUiService.state() and deduplicates remoteJobId', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cluskit-ui-children-'))
+    temps.push(dir)
+    const db = new OpsDatabase(join(dir, 'ops.db'), true)
+    const now = 1_700_000_000_000
+    const remoteScanId = 'discover-20261223T050349-1108558-1'
+    db.writeTx(d => {
+      bindAssistantIdentityIn(d, 'assistant')
+      d.prepare(`INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,control_intent,control_revision,revision,current_contract_revision,priority,created_at,updated_at)
+        VALUES('task-disc-1','assistant','discovery','发现 p2c0','active','external_operation_running','run',1,1,1,1,?,?)`).run(now, now)
+      d.prepare(`INSERT INTO discovery_plans(id,name,source_kind,scope_json,cron_expr,timezone,enabled,revision,updated_at)
+        VALUES('once:task-disc-1','once','inband_ssh','{"targets":["p2c0"]}','0 0 * * *','UTC',0,1,?)`).run(now)
+      d.prepare(`INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,submitted_at,settled_at,remote_scan_id,binding_json)
+        VALUES('lease-1','once:task-disc-1','req-lease-1',1,0,?,'cluskit-mcp',1,?,?,NULL,?,'{}')`).run(now + 60_000, now, now + 100, remoteScanId)
+      d.prepare(`INSERT INTO ops_operations(operation_id,task_id,kind,generation,provider_id,request_key,params_digest,remote_job_id,effect_state,created_at,updated_at)
+        VALUES('op-dup','task-disc-1','discovery_scan',1,'cluskit-mcp','req-op-dup','digest-dup',?,'dispatched',?,?)`).run(remoteScanId, now, now)
+    })
+    const ui = new OpsUiService(db as never)
+    const state = ui.state('assistant')
+    const task = state.items?.find(t => t.id === 'task-disc-1')
+    expect(task).toBeDefined()
+    expect(task!.children).toHaveLength(1)
+    expect(task!.children[0]).toMatchObject({
+      id: 'discovery_lease:lease-1',
+      kind: 'operation',
+      label: '资产发现',
+      remoteJobId: remoteScanId,
+      status: 'remote_running',
+    })
     db.close()
   })
 })

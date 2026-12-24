@@ -104,7 +104,7 @@
 }
 .cluskit-empty,.cluskit-feedback { margin: 0; padding: 8px 12px; font-size: 12px; }
 .cluskit-task-list,.cluskit-activity-tree ul,.cluskit-children { margin: 0; padding: 0; list-style: none; }
-.cluskit-task-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; overscroll-behavior: contain; }
+.cluskit-task-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; overscroll-behavior-y: auto; }
 .cluskit-task-row { color: var(--dsw-alias-label-secondary); }
 .cluskit-task-row .cluskit-task-name {
   justify-content: flex-start; height: 24px; padding: 0; color: inherit; text-align: start; font: inherit;
@@ -449,4 +449,8 @@
 .cluskit-conversation [data-chat-flow-kind="user"] :has(> [data-clock="start"]):has(.cluskit-user-delivery, [data-cluskit-inline-status]) > .cluskit-message-progress:not(.cluskit-user-delivery):not([data-cluskit-inline-status]) {
   grid-column: 1 / -1;
   justify-self: end;
+}
+/* Keep the Cluskit sidebar launcher pinned: hide DSH's sibling unpin button. */
+button:has([data-testid="cluskit-assistant-entry"]) + button {
+  display: none;
 }

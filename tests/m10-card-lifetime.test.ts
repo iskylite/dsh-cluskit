@@ -23,6 +23,8 @@ const actions = [
   'intake.template_diff',
   'intake.ledger_field_diff',
   'cluskit.task.proposal',
+  'cluskit.artifact.stage',
+  'cluskit.auth.credential',
 ]
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'

@@ -123,6 +123,33 @@ export function findClippedOverflowTarget(
   return null
 }
 
+/**
+ * Find an icon-only Cluskit button so `OverflowTooltipHost` renders a unified
+ * DSH Tooltip instead of relying on delayed native browser `title` popups.
+ */
+export function findIconButtonTooltipTarget(
+  start: EventTarget | null,
+): { el: HTMLElement; label: string } | null {
+  if (!isElementLike(start)) return null
+  if (start.closest(SKIP_ANCESTOR_SELECTOR)) return null
+  const btn = start.closest<HTMLElement>('button')
+  if (!btn) return null
+  if (btn.closest(SKIP_ANCESTOR_SELECTOR)) return null
+  if (btn.hasAttribute('aria-describedby')) return null
+  if (!isCluskitOverflowScope(btn)) return null
+  const visibleText = (btn.textContent ?? '').replace(/\s+/gu, '')
+  if (visibleText !== '') return null
+  const hasIcon = btn.childElementCount > 0 || (typeof btn.querySelector === 'function' && btn.querySelector('svg') !== null)
+  if (!hasIcon) return null
+  const raw = btn.getAttribute('data-overflow-label')
+    || btn.getAttribute(STASHED_TITLE_ATTR)
+    || btn.getAttribute('title')
+    || btn.getAttribute('aria-label')
+    || ''
+  const label = raw.replace(/\s+/gu, ' ').trim()
+  return label ? { el: btn, label } : null
+}
+
 export interface OverflowTipRect {
   left: number
   right: number
@@ -281,7 +308,7 @@ export function OverflowTooltipHost() {
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return
       if (typeof window.matchMedia === 'function' && !window.matchMedia('(any-hover: hover)').matches) return
-      const match = findClippedOverflowTarget(event.target)
+      const match = findClippedOverflowTarget(event.target) ?? findIconButtonTooltipTarget(event.target)
       if (!match) {
         if (pendingEl !== null) clearTimer()
         if (hoverActive && !focusActive) {
@@ -329,7 +356,7 @@ export function OverflowTooltipHost() {
         focusVisible = true
       }
       if (!focusVisible) return
-      const match = findClippedOverflowTarget(targetEl)
+      const match = findClippedOverflowTarget(targetEl) ?? findIconButtonTooltipTarget(targetEl)
       if (!match) return
       clearTimer()
       focusActive = true

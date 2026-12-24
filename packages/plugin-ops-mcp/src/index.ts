@@ -142,7 +142,7 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'saveToolDomain', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list', 'internalTools', 'saveInternalTools', 'listRuncCases', 'preflightRuncCase', 'readReceipt'] as const
+const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'saveToolDomain', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list', 'internalTools', 'saveInternalTools', 'listRuncCases', 'preflightRuncCase', 'readReceipt', 'listAsyncContracts', 'saveAsyncContract'] as const
 const domainTags = ['discovery', 'configuration', 'benchmark', 'incident', 'delivery', 'general'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
@@ -361,6 +361,19 @@ export class OpsMcpRemote extends TypertRemoteService {
     if (q.jsonPath !== undefined) options.jsonPath = text(q.jsonPath, 256)
     return gateway.readReceipt(text(q.callId, 128), options)
   }
+
+  /** V2 Patch 3 §7.3: inspect per-tool async contracts of one connection. */
+  listAsyncContracts(request: unknown) {
+    return this.owner().listAsyncContracts(connection(fields(request, connectionFields)))
+  }
+
+  /** Owner confirms, disables or rewrites one tool's async contract (bound to its digest). */
+  saveAsyncContract(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, [...toolFields, 'state', 'contract'])
+    if (q.state !== 'suggested' && q.state !== 'confirmed' && q.state !== 'disabled') invalid()
+    return gateway.saveAsyncContract({ ...toolRef(q), state: q.state, ...(q.contract !== undefined ? { contract: q.contract } : {}) })
+  }
 }
 
 interface Registration {
@@ -380,13 +393,21 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
     output: {
       schema: {
         type: 'object', additionalProperties: false, required: ['callId', 'preview', 'truncated'],
-        properties: { callId: { type: 'string' }, preview: { type: 'string' }, truncated: { type: 'boolean' } },
+        properties: {
+          callId: { type: 'string' }, preview: { type: 'string' }, truncated: { type: 'boolean' },
+          backgroundJob: { type: 'object', additionalProperties: false, required: ['jobRef', 'handle', 'pollTool', 'tracker', 'hint'],
+            properties: { jobRef: { type: 'string' }, handle: { type: 'string' }, pollTool: { type: 'string' }, tracker: { type: 'string' }, hint: { type: 'string' } } },
+        },
       },
       render(_args, value) {
         if (typeof value !== 'object' || value === null || Array.isArray(value) || typeof value.preview !== 'string') {
           throw new Error('invalid_mcp_receipt')
         }
-        return [{ type: 'text', text: value.preview }]
+        // V2 Patch 3 §7.3: tell the Worker the runtime now owns the remote job.
+        const job = (value as { backgroundJob?: { hint?: unknown } }).backgroundJob
+        return typeof job?.hint === 'string'
+          ? [{ type: 'text', text: value.preview }, { type: 'text', text: job.hint }]
+          : [{ type: 'text', text: value.preview }]
       },
       presentationMeta(_args, value) {
         if (typeof value !== 'object' || value === null || Array.isArray(value) || typeof value.callId !== 'string') {
@@ -402,6 +423,8 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
+      const tracked = gateway.jobGuard(agent.session.id, item, args)
+      if (tracked) throw new Error(tracked)
       return gateway.call(agent.session.id, item, args, exec.signal, exec.callId, async (prompt, signal) => {
         const approval = ctx.get('approval')
         if (!approval) throw new Error('mcp_confirmation_unavailable')

@@ -7,7 +7,7 @@ import {chartSnapshot} from './chart-projection.ts'
 import {extractV2BenchProjection} from './bench-parser.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
-import type {AssetState,DockAsset,DockBenchProjection,DockBenchmark,DockConfigItem,DockCoverage,DockDeliveryProjection,DockDenominator,DockExecution,DockIncidentGraph,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockRawLogSource,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
+import type {AssetState,DockAsset,DockBenchProjection,DockBenchmark,DockConfigItem,DockCoverage,DockDeliveryProjection,DockDenominator,DockExecution,DockIncidentGraph,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockRawLogSource,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology,ExternalJobSnapshot} from './dock-contract.ts'
 
 type Store=Pick<OpsStore,'readTx'>
 type Tx=Parameters<Parameters<Store['readTx']>[0]>[0]
@@ -26,9 +26,102 @@ const incidentNote=(v:unknown)=>{
 const nullable=(v:unknown)=>typeof v==='string'&&v?field(v):null
 const when=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0?v:null
 const number=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:0
+function readExternalJobsIn(tx:Tx,taskId:string):ExternalJobSnapshot[]{
+ const jobs:ExternalJobSnapshot[]=[]
+ try{
+  const leases=tx.prepare(`SELECT l.lease_id,l.remote_scan_id,l.provider_id,l.version,l.outcome_unknown,l.scheduled_at_utc,l.submitted_at,l.settled_at,l.coverage,l.binding_json,
+    o.status AS occ_status,o.reason AS occ_reason,o.observation_count,o.finished_at,
+    coalesce(c.display_name,c.name,l.provider_id,'MCP') AS provider_name
+   FROM discovery_scan_leases l
+   LEFT JOIN discovery_occurrences o ON o.lease_id=l.lease_id
+   LEFT JOIN mcp_connections c ON c.id=l.provider_id
+   WHERE l.plan_id=? ORDER BY l.scheduled_at_utc DESC,l.rowid DESC LIMIT 5`).all('once:'+taskId)
+  for(const l of leases){
+   const leaseId=String(l.lease_id)
+   const settled=l.settled_at!==null&&l.settled_at!==undefined
+   const occStatus=typeof l.occ_status==='string'?l.occ_status:''
+   const reason=typeof l.occ_reason==='string'&&l.occ_reason?l.occ_reason:null
+   const state:ExternalJobSnapshot['state']=settled?(occStatus==='completed'?'completed':'failed'):Number(l.outcome_unknown)===1?'unknown':'running'
+   const startedAt=number(l.submitted_at??l.scheduled_at_utc)
+   const updatedAt=number(l.finished_at??l.settled_at??l.submitted_at??l.scheduled_at_utc)
+   let targetCount:number|undefined
+   try{
+    const parsed=JSON.parse(String(l.binding_json??'{}')) as {scope?:{targets?:unknown[]}}
+    if(Array.isArray(parsed.scope?.targets))targetCount=parsed.scope.targets.length
+   }catch{}
+   const obsCount=number(l.observation_count)
+   const recentLines:ExternalJobSnapshot['recentLines']=[]
+   if(l.remote_scan_id)recentLines.push({at:startedAt,level:'info',text:`远端作业已受理：${String(l.remote_scan_id)}`})
+   if(state==='running')recentLines.push({at:updatedAt,level:'info',text:`后台查询进度中（第 ${number(l.version)} 次）`})
+   if(state==='unknown')recentLines.push({at:updatedAt,level:'warn',text:reason?`回执异常待重试：${reason}`:'暂未拿到最终结果，等待下一轮自动查询'})
+   if(state==='failed')recentLines.push({at:updatedAt,level:'error',text:`作业失败终止：${reason??'unknown_error'}`})
+   if(state==='completed')recentLines.push({at:updatedAt,level:'ok',text:`已完成，共采集 ${obsCount} 条观察记录`})
+   jobs.push({
+    waitId:'discovery_lease:'+leaseId,
+    sourceKind:'discovery_lease',
+    remoteJobId:typeof l.remote_scan_id==='string'&&l.remote_scan_id?l.remote_scan_id:null,
+    providerName:field(l.provider_name||'MCP',64),
+    state,reason,startedAt,updatedAt,
+    pollCount:number(l.version),
+    ...(targetCount&&targetCount>0?{progress:{done:state==='completed'?targetCount:Math.min(obsCount,targetCount),total:targetCount}}:{}),
+    recentLines,
+   })
+  }
+ }catch{}
+ try{
+  const ops=tx.prepare(`SELECT o.operation_id,o.kind,o.remote_job_id,o.effect_state,o.created_at,o.last_poll_at,o.provider_id,
+    w.wait_id,w.closed_at,
+    coalesce(c.display_name,c.name,o.provider_id,'MCP') AS provider_name
+   FROM ops_operations o
+   LEFT JOIN ops_waits w ON w.operation_id=o.operation_id
+   LEFT JOIN mcp_connections c ON c.id=o.provider_id
+   WHERE o.task_id=? AND o.kind!='publication' ORDER BY o.created_at DESC LIMIT 5`).all(taskId)
+  for(const o of ops){
+   const eff=String(o.effect_state??'unknown')
+   const state:ExternalJobSnapshot['state']=eff==='completed'?'completed':eff==='failed'?'failed':eff==='unknown'?'unknown':'running'
+   const startedAt=number(o.created_at),updatedAt=number(o.last_poll_at??o.created_at)
+   const level=state==='completed'?'ok':state==='failed'?'error':state==='unknown'?'warn':'info'
+   jobs.push({
+    waitId:typeof o.wait_id==='string'&&o.wait_id?o.wait_id:String(o.operation_id),
+    sourceKind:'ops_operation',
+    remoteJobId:typeof o.remote_job_id==='string'&&o.remote_job_id?o.remote_job_id:null,
+    providerName:field(o.provider_name||'MCP',64),
+    state,reason:eff,startedAt,updatedAt,
+    recentLines:[{at:updatedAt,level,text:`${field(o.kind,40)} · ${receiptText[eff]??eff}`}],
+   })
+  }
+ }catch{}
+ // V2 Patch 3 §7.3: runtime-owned MCP jobs started by direct Worker calls.
+ try{
+  const rows=tx.prepare(`SELECT j.job_id,j.handle,j.origin_tool,j.state,j.remote_state,j.last_summary,j.last_poll_error,j.poll_count,j.created_at,j.updated_at,
+    coalesce(c.display_name,c.name,j.connection_id,'MCP') AS provider_name
+   FROM mcp_jobs j LEFT JOIN mcp_connections c ON c.id=j.connection_id
+   WHERE j.task_id=? ORDER BY j.created_at DESC LIMIT 5`).all(taskId)
+  for(const j of rows){
+   const raw=String(j.state)
+   const state:ExternalJobSnapshot['state']=raw==='completed'?'completed':raw==='failed'||raw==='cancelled'?'failed':raw==='unknown'?'unknown':'running'
+   const startedAt=number(j.created_at),updatedAt=number(j.updated_at??j.created_at)
+   const level=state==='completed'?'ok':state==='failed'?'error':state==='unknown'?'warn':'info'
+   const remote=typeof j.remote_state==='string'&&j.remote_state?field(j.remote_state,40):null
+   const recentLines:ExternalJobSnapshot['recentLines']=[{at:startedAt,level:'info',text:`${field(j.origin_tool,60)} · 远端作业已受理：${field(j.handle,80)}`}]
+   if(remote||j.last_poll_error)recentLines.push({at:updatedAt,level,text:remote?`远端状态 ${remote}`:`轮询异常：${field(j.last_poll_error,120)}`})
+   if(typeof j.last_summary==='string'&&j.last_summary&&state!=='running')recentLines.push({at:updatedAt,level,text:field(j.last_summary,200)})
+   jobs.push({
+    waitId:'mcp_job:'+String(j.job_id),
+    sourceKind:'mcp_job',
+    remoteJobId:field(j.handle,120),
+    providerName:field(j.provider_name||'MCP',64),
+    state,reason:remote??(typeof j.last_poll_error==='string'?field(j.last_poll_error,80):raw),startedAt,updatedAt,
+    pollCount:number(j.poll_count),
+    recentLines,
+   })
+  }
+ }catch{}
+ return jobs
+}
 const receiptText:Record<string,string>={
- running:'原请求查证：远端作业运行中',accepted:'远端已受理，尚未确认运行',dispatched:'请求已发出，尚无远端受理证据',prepared:'已落盘，等待派发',queued:'远端排队中',
- completed:'已收到完成回执',failed:'已收到失败回执',cancelled:'已收到取消回执',not_found:'原请求未查到',unknown:'未取得可确认的作业结论',
+ running:'远端作业运行中',accepted:'远端已受理，等待开始',dispatched:'请求已发出，等待远端确认',prepared:'已保存，等待执行',queued:'远端排队中',
+ completed:'已完成',failed:'已失败',cancelled:'已取消',not_found:'远端未查到该作业',unknown:'暂未获取到明确结果',
 }
 const outcome=(v:unknown)=>{const k=String(v);return Object.hasOwn(receiptText,k)?k:'unknown'}
 const task=(tx:Tx,q:DockTarget)=>{
@@ -541,11 +634,12 @@ export class DockDataService{
    // for check/delivery/incident tasks that never carry a benchmark run.
    const inspection=run?undefined:inspectionOf(tx,r,[i?.target_ref,p?.pod_ref,target?.ref]
     .filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))
+   const externalJobs=readExternalJobsIn(tx,q.taskId)
    const hasExternalOperations=!!tx.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND kind!='publication' LIMIT 1").get(q.taskId)
    const created=when(r.created_at)
    const displayState=deriveTaskDisplayState(tx,q.taskId)
    const taskCode=tx.prepare('SELECT task_code FROM task_codes WHERE task_id=?').get(q.taskId)?.task_code
-   return {...discoveryDraft?{discoveryDraft}:{},...(userPrompt?{userPrompt}:{}),...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...(configItems?.length?{configItems}:{}),...(benchData?{benchData}:{}),...(incidentGraph?{incidentGraph}:{}),...(deliveryData?{deliveryData}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...discoveryDraft?{discoveryDraft}:{},...(userPrompt?{userPrompt}:{}),...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...(configItems?.length?{configItems}:{}),...(benchData?{benchData}:{}),...(incidentGraph?{incidentGraph}:{}),...(deliveryData?{deliveryData}:{}),...(externalJobs.length?{externalJobs}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

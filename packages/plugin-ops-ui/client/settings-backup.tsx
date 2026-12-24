@@ -67,8 +67,8 @@ function formatScopeShortList(scopes: readonly ResetScope[]): string {
 function Advisory({ value }: { value: BackupSettingsStatus }) {
   const { review, outstanding } = value
   return <>
-    <p>原作业仅可按原连接和原请求核对；新派发、定时发现和自动调用仍暂停。</p>
-    <p>留存作业 {outstanding.jobs} 项，物理占用 {outstanding.holds} 项，未结束的等待 {outstanding.waits} 项。解除隔离不结束这些记录，也不会恢复旧授权。</p>
+    <p>未完成作业仅可查询原连接状态；新任务、定时发现和自动调用仍暂停。</p>
+    <p>未完成作业 {outstanding.jobs} 项，设备占用 {outstanding.holds} 项，未结束的等待 {outstanding.waits} 项。解除隔离不结束这些记录，也不会恢复旧授权。</p>
     {review?.connections.length ? <SettingsDisclosure title="连接与环境核对">
       <ul>{review.connections.map((c, i) => <li key={i}>{c.name}：{!c.enabled ? '未启用' : c.handshakeRecorded ? '有握手记录' : '未核验连接'}{c.requiresCredentials && '；需要重新提供本机凭据'}</li>)}</ul>
       {review.environment.length > 0 && <ul>{review.environment.map(e => <li key={e.name}><code>{e.name}</code>：{e.present ? '当前主机已设置' : '当前主机未设置'}</li>)}</ul>}
@@ -232,7 +232,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         reviewDigest: state.review.digest,
         reviewedJobs: true,
         reviewedEnvironment: true,
-        releaseNote: '人工已核对运行环境与留存作业，确认解除隔离',
+        releaseNote: '人工已核对运行环境与未完成作业，确认解除隔离',
       })
       setShowRelease(false)
       setNotice('已解除安全观察态，恢复正常运行。')
@@ -365,7 +365,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         <div className="cluskit-backup-quarantine-info">
           <p>已自动暂停定时巡检与远端写入，核对未决作业锁与 MCP 凭据后即可解除。</p>
           {state.review?.jobs.length ? <Button size="sm" variant="outline" onClick={() => setShowJobs(v => !v)}>
-            {showJobs ? '收起留存作业' : `查看留存作业 (${state.review.jobs.length})`}
+            {showJobs ? '收起未完成作业' : `查看未完成作业 (${state.review.jobs.length})`}
           </Button> : null}
           {showJobs && state.review?.jobs && <ul>{state.review.jobs.map(j => <li key={j.id}>
             {j.title || j.id} · {states[j.state]} {j.sessionId && j.taskId && onReview && <Button size="sm" variant="ghost" onClick={() => onReview(j.sessionId!, j.taskId!)}>查看</Button>}
@@ -482,7 +482,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         <Advisory value={state} />
         <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
           <Checkbox label="我已核对连接与本机环境变量" checked={reviewedEnvironment} onChange={setEnvironment} />
-          <Checkbox label="我已核对留存作业状态，知悉解除后不会自动恢复旧授权" checked={reviewedJobs} onChange={setJobs} />
+          <Checkbox label="我已核对未完成作业状态，知悉解除后不会自动恢复旧授权" checked={reviewedJobs} onChange={setJobs} />
         </div>
       </>}
     </Modal>

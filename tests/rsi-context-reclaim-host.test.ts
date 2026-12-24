@@ -29,8 +29,11 @@ async function report(scenario:string):Promise<Report>{
   return JSON.parse(row!.slice('reclaim-host: '.length)) as Report
  }finally{await rm(home,{recursive:true,force:true})}
 }
+import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+const hostVersion=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
 function paired(q:Report){
- expect(q.pin).toBe('0.3.0-rc.2')
+ expect(q.pin).toBe(hostVersion)
  expect(q.toolRuns).toBe(1)
  expect(q.endings).toEqual([{kind:'completed'}])
  expect(q.stored).toHaveLength(1)

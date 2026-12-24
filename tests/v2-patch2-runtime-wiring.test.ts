@@ -809,6 +809,6 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
         benchmarkProfile: 'nccl-allreduce',
       },
     ])
-    expect(benchRes.results[0]?.kind).toBe('clarify')
+    expect(benchRes.results[0]?.kind).toBe('accept')
   })
 })

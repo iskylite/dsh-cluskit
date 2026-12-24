@@ -320,7 +320,7 @@
 
     <!-- Bottom protection bar -->
     <rect x="786" y="714" width="392" height="42" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
-    <text x="802" y="739" class="sans" font-size="10" fill="#64748B">活跃任务引用的输入与产出文件已加锁，终态前禁止删除</text>
+    <text x="802" y="739" class="sans" font-size="10" fill="#64748B">活跃任务引用的输入与产出文件已锁定，任务结束前不可删除</text>
   </g>
 
   <!-- ==================== PANEL D: 右栏独立「文件与暂存」管理 Tab (x=1216, y=84, w=916, h=688) ==================== -->

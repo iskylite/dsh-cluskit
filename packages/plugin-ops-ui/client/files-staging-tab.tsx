@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Button,Input,SegmentedTabs,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {subscribeUiInvalidation} from './ui-invalidation.ts'
 
@@ -203,11 +204,7 @@ export function DockFilesStagingPage({sessionId,call,onOpenTask}:FilesStagingTab
     <Button size="sm" variant="outline" disabled={busy} onClick={()=>void cleanupExpired()}>清理过期</Button>
    </div>
    {groupedRemote.length===0?<div style={{fontSize:12,color:'var(--dsh-text-muted,#6b7280)'}}>暂无远端 MCP 暂存记录</div>:
-    groupedRemote.map(g=><details key={g.connectionId} open style={{border:'1px solid var(--dsh-border,#e5e7eb)',borderRadius:8,padding:8}}>
-     <summary style={{cursor:'pointer',display:'flex',justifyContent:'space-between',fontSize:12,fontWeight:500,marginBottom:8}}>
-      <span>{g.connectionName} ({g.transport}) · {g.stagingRoot}</span>
-      <span style={{color:'var(--dsh-text-muted,#6b7280)'}}>远端剩余 {g.freeBytes!=null?fmtSize(g.freeBytes):'未知'} · {g.items.length} 个暂存文件</span>
-     </summary>
+    groupedRemote.map(g=><OpsDisclosure key={g.connectionId} defaultOpen title={`${g.connectionName} (${g.transport}) · ${g.stagingRoot} — 远端剩余 ${g.freeBytes!=null?fmtSize(g.freeBytes):'未知'} · ${g.items.length} 个暂存文件`}>
      <OpsDataTable
       columns={remoteColumns}
       rows={g.items}
@@ -216,7 +213,7 @@ export function DockFilesStagingPage({sessionId,call,onOpenTask}:FilesStagingTab
       freezeFirstColumn="auto"
       emptyText="该连接暂无暂存文件"
      />
-    </details>)}
+    </OpsDisclosure>)}
   </>}
  </div>
 }

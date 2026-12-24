@@ -77,7 +77,7 @@ it('never projects a policy receipt across a different session, binding, logical
 it('M9 reconciled status copy distinguishes in-flight cancellation, paused remote, missing receipts and ended children',()=>{
  const task=(o:Partial<TaskItem>):TaskItem=>({id:'t',title:'s',status:'active',accepted:false,reason:'queued',controlIntent:'run',controlRevision:1,anchorTurnId:null,revision:1,updatedAt:0,children:[],...o})
  const child={id:'op',label:'reconciled',kind:'operation',status:'remote_running'} as const
- expect(taskLabel(task({controlIntent:'pause',children:[child]})).text).toBe('已暂停新工作 · 在途继续')
+ expect(taskLabel(task({controlIntent:'pause',children:[child]})).text).toBe('已暂停（执行中的步骤继续跑完）')
  for(const reason of ['run_failed','waiting_dependencies','budget_exhausted']){
   expect(failedTask(task({status:'interrupted',reason}))).toBe(true)
   expect(failedTask(task({status:'active',reason}))).toBe(false)
@@ -142,7 +142,7 @@ it('M9 keeps a paused waiting task visible in the pending total without duplicat
  expect(counts([task]).pending).toBe(1)
  expect(taskLabel(task)).toEqual({text:'已暂停',tone:'amber'})
  expect(taskLabel({...task,children:[{id:'op',label:'远端',kind:'operation',status:'remote_running'}]})).toEqual({
-  text:'已暂停新工作 · 在途继续',tone:'amber'})
+  text:'已暂停（执行中的步骤继续跑完）',tone:'amber'})
  expect(taskLabel({...task,controlIntent:'run',reason:'input_required',discoveryStage:'settled'}).text).toBe('已处理 · 待补充答复')
  expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待补充答复',tone:'amber'})
  expect(taskLabel({...task,status:'active',reason:'running'})).toEqual({text:'已暂停',tone:'amber'})

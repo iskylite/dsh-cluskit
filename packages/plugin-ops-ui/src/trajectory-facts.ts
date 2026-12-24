@@ -50,6 +50,7 @@ const routerErrorLabels:Record<string,string>={
  router_model_unavailable:'当前路由模型不可用或已不在模型列表中（请在「设置 → 模型策略」更换）',
  router_provider_error:'调用路由模型接口失败（请检查模型网关或「设置 → 模型策略」）',
  router_input_budget:'输入与上下文超出模型上限',
+ router_tool_result_budget:'路由查询返回数据超出单步上限',
  ops_physical_wire_unavailable:'所选模型尚未配置完成或凭证不可用',
  ops_physical_wire_detached:'模型连接已断开',
  ops_physical_wire_budget_exceeded:'模型调用超出预算限制',

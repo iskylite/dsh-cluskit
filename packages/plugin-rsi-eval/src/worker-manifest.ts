@@ -50,7 +50,8 @@ interface WorkerRuntime {
 }
 type Wire=ReturnType<typeof installProviderWire>
 type Slots=ReturnType<typeof createModelSlots>
-type Binding={agent:Agent;ref:WorkerRunRef;options:WorkerRegistrationOptions;live:boolean}
+type InjectedWorkingContext={body:string;baseDigest:string;digest:string;working:AssembledWorkingContext}
+type Binding={agent:Agent;ref:WorkerRunRef;options:WorkerRegistrationOptions;live:boolean;workingCache?:{key:string;working:AssembledWorkingContext;injected:InjectedWorkingContext}|undefined}
 // The host resolves a provider default after pre-step. Bind its precise
 // value, not a wildcard, before the adapter prepares the outbound request.
 type Frame={wireEffort:string|undefined;binding:Binding;selectionId:string;turn:number;step:number;signal:AbortSignal;body:string;digest:string;baseDigest:string;working:AssembledWorkingContext;
@@ -326,11 +327,19 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
   const reserve=rawReserve>=window*.9?Math.max(1,Math.floor(window*.5)):rawReserve
   const tokenBudget=Math.max(1024,Math.min(8192,Math.floor((window-reserve)*.05)))
   const meta=workingMeta(binding.ref,selected.input.sourceSessionId,selected.input.inputWatermark,tokenBudget)
+  const cacheKey=JSON.stringify([selected.digest,window,reserve,meta.flowId??null,meta.domain??null])
   let working:AssembledWorkingContext
-  try{working=assembleWorkingContext(store,{sessionId:meta.sessionId,taskId:binding.ref.taskId,...meta.flowId?{flowId:meta.flowId}:{},...meta.domain?{domain:meta.domain}:{},
-   ...meta.inputWatermark!==undefined?{inputWatermark:meta.inputWatermark}:{},tokenBudget})}
-  catch{working=workingFallback(meta.sessionId,binding.ref,meta,tokenBudget)}
-  const injected=injectWorkingContext(selected,working,window)
+  let injected:InjectedWorkingContext
+  if(binding.workingCache?.key===cacheKey){
+   working=binding.workingCache.working
+   injected=binding.workingCache.injected
+  }else{
+   try{working=assembleWorkingContext(store,{sessionId:meta.sessionId,taskId:binding.ref.taskId,...meta.flowId?{flowId:meta.flowId}:{},...meta.domain?{domain:meta.domain}:{},
+    ...meta.inputWatermark!==undefined?{inputWatermark:meta.inputWatermark}:{},tokenBudget,excludeSessionId:binding.ref.executionSessionId})}
+   catch{working=workingFallback(meta.sessionId,binding.ref,meta,tokenBudget)}
+   injected=injectWorkingContext(selected,working,window)
+   binding.workingCache={key:cacheKey,working,injected}
+  }
   checkInputs(binding,event.messages,injected.body)
   const frame:Frame={wireEffort:chosen.reasoningEffort??info.reasoning?.defaultEffort,binding,selectionId:randomUUID(),turn,step,signal,
    body:injected.body,digest:injected.digest,baseDigest:selected.digest,refs:selected.refs,inputProof:selected.inputProof,actionProof:selected.actionProof,skills:selected.skills,working:injected.working,
@@ -348,6 +357,7 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
     const result=await withPrivateCompactionStep(agent,{provider:chosen.provider,model:chosen.model,signal,assertCurrent:()=>assertBinding(binding)},
      ()=>requestNativeCompaction(agent,signal,{bytes,byteCeiling}))
     if(result){
+     binding.workingCache=undefined
      const set=compactionCheckpoints.get(agent.id)??new Set<string>()
      set.add(String(result.compactionId))
      compactionCheckpoints.set(agent.id,set)
@@ -362,6 +372,8 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
   if(event.type!=='turn/end'||!managed(session.id))return
   store.writeTx(tx=>tx.prepare("UPDATE rsi_context_selections SET state='ended',reason=? WHERE session_id=? AND turn=? AND state='selected'").run(event.data.reason.kind,session.id,event.data.turn))
   if(frames.get(session.id)?.turn===event.data.turn)frames.delete(session.id)
+  const binding=bindings.get(session.id)
+  if(binding)binding.workingCache=undefined
  })
  ctx.on('session/event',(session,event)=>{
   if(event.type!=='assistant/message'&&event.type!=='assistant/attempt')return

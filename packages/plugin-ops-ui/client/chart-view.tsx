@@ -50,6 +50,7 @@ function ChartViewport({children,expandable}:{children:ReactNode;expandable:bool
  return <>
   {(expandable||expanded)&&<div className="cluskit-chart-viewport-bar">
    <Tooltip label="全屏放大性能图表" side="left"><Button ref={trigger} variant="ghost" size="sm" aria-label="全屏放大性能图表"
+    data-cluskit-overflow-managed=""
     aria-haspopup="dialog" aria-expanded={expanded} onClick={e=>{e.currentTarget.focus({preventScroll:true});setExpanded(true)}}>
     <IconFullscreenOutlineRegular size={15} aria-hidden="true"/>
    </Button></Tooltip>
@@ -58,7 +59,7 @@ function ChartViewport({children,expandable}:{children:ReactNode;expandable:bool
   <Modal headless open={expanded} title="全屏性能图表" className="cluskit-chart-viewport" onClose={close}>
    <div className="cluskit-chart-viewport-bar">
     <strong>性能图表</strong>
-    <Tooltip label="退出全屏" side="left"><Button variant="ghost" size="sm" data-modal-autofocus aria-label="退出全屏" onClick={close}>
+    <Tooltip label="退出全屏" side="left"><Button variant="ghost" size="sm" data-modal-autofocus aria-label="退出全屏" data-cluskit-overflow-managed="" onClick={close}>
      <IconCloseOutlineRegular size={15} aria-hidden="true"/>
     </Button></Tooltip>
    </div>

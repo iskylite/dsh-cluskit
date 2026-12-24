@@ -5,7 +5,7 @@ import type {RuntimeQuestion,TaskFlowView} from '@cluskit/plugin-ops-store'
 import {
  Button,DiffBlock,type DiffBlockLabels,Modal,Tag,Toast,Tooltip,
  IconCheckOutlineRegular,IconChevronRightOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
- IconEditOutlineRegular,IconEyeOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,
+ IconEditOutlineRegular,IconEyeOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconQuoteOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,
  IconTreeCornerRegular,IconWarningOutlineRegular,useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
@@ -114,6 +114,42 @@ function watchStreams(sessionId:string,call:StreamCall,store:LiveReplies){
  return ()=>{control.abort();clearTimeout(timer);releaseAnchor?.();store.disconnect()}
 }
 
+export function computeA2uiCardMaxHeight(scrollClientHeight:number,composerHeight:number,safeGap=32):number{
+ return Math.max(220,Math.floor(scrollClientHeight-composerHeight-safeGap))
+}
+
+function observeA2uiMaxHeight(){
+ const scrollEl=document.querySelector<HTMLElement>('.cluskit-conversation [data-conversation-scroll]')
+ if(!scrollEl)return
+ const host=scrollEl.closest<HTMLElement>('.cluskit-conversation')??scrollEl
+ let observedComposer:HTMLElement|null=null
+ const measure=()=>{
+  const composer=scrollEl.querySelector<HTMLElement>('[data-composer-seat]')
+  const maxH=computeA2uiCardMaxHeight(scrollEl.clientHeight,composer?.offsetHeight??0)
+  host.style.setProperty('--cluskit-a2ui-max-height',`${maxH}px`)
+  return composer
+ }
+ const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(()=>{measure()}):undefined
+ ro?.observe(scrollEl)
+ const syncComposer=()=>{
+  const composer=measure()
+  if(ro&&composer!==observedComposer){
+   if(observedComposer)ro.unobserve(observedComposer)
+   if(composer)ro.observe(composer)
+   observedComposer=composer
+  }
+ }
+ syncComposer()
+ const mo=typeof MutationObserver!=='undefined'?new MutationObserver(()=>{syncComposer()}):undefined
+ mo?.observe(scrollEl,{childList:true})
+ window.addEventListener('resize',syncComposer)
+ return ()=>{
+  ro?.disconnect()
+  mo?.disconnect()
+  window.removeEventListener('resize',syncComposer)
+ }
+}
+
 // Adapt only the retained panel's cloned flow. Native ChatFlow still renders
 // every row and keeps its own keyed seats, scroll container and Markdown.
 export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:StreamCall&FeedbackCall,assistantStore:AssistantStore){
@@ -125,6 +161,7 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
   refreshRef.current=refreshProgress
   const live=useMemo(()=>new LiveReplies(sessionId,()=>{refreshRef.current?.()}),[sessionId])
   useEffect(()=>connected?watchStreams(sessionId,call,live):undefined,[connected,sessionId,live])
+  useEffect(()=>observeA2uiMaxHeight(),[])
   const phases=useSyncExternalStore(live.subscribe,live.inputPhases)
   const taskStages=useSyncExternalStore(live.subscribe,live.taskStageMap)
   const keys=useSyncExternalStore(live.subscribe,live.keys)
@@ -214,14 +251,13 @@ function Copy({text}:{text:string}){
  const {copied,onCopy}=useClipboardCopy(text)
  return <Tooltip label={copied?'已复制':'复制'} side="bottom" portal>
   <Button size="sm" variant="ghost" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-action-btn"
+   data-cluskit-overflow-managed=""
    icon={copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>} onClick={onCopy}/>
  </Tooltip>
 }
 
 function ReplyQuoteIcon(){
- return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
-  <path d="M2 7l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.3L2 7z" fill="currentColor"/>
- </svg>
+ return <IconQuoteOutlineRegular size={14} aria-hidden="true"/>
 }
 
 export function QuoteActionButton({messageId,sessionId,excerpt,questionId,taskId,inherited}:{
@@ -246,6 +282,7 @@ export function QuoteActionButton({messageId,sessionId,excerpt,questionId,taskId
  return <Tooltip label={quoted?'已引用':'引用回复'} side="bottom" portal>
   <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-quote-btn"
    data-testid="cluskit-quote-reply-btn" data-active={quoted||undefined}
+   data-cluskit-overflow-managed=""
    aria-label={quoted?'已引用':'引用回复'}
    icon={<ReplyQuoteIcon/>}
    onClick={()=>{setQuoted(true);quoteAssistantReply(resolvedSessionId,{
@@ -292,12 +329,14 @@ export function LocalRsiActions({messageId,text}:{messageId:string;text:string})
  return <>
   <Tooltip label={current?.rating==='up'?'取消赞':'赞（记为正向示例）'} side="bottom" portal>
    <Button size="sm" variant="ghost" aria-label="赞" aria-pressed={current?.rating==='up'}
+    data-cluskit-overflow-managed=""
     className="cluskit-bubble-action-btn" data-active={current?.rating==='up'||undefined}
     icon={current?.rating==='up'?<IconLikeFillRegular size={14}/>:<IconLikeOutlineRegular size={14}/>}
     onClick={()=>void ctx.submit({messageId,rating:current?.rating==='up'?'clear':'up',excerpt})}/>
   </Tooltip>
   <Tooltip label="踩（记为需改进示例）" side="bottom" portal>
    <Button size="sm" variant="ghost" aria-label="踩" aria-pressed={current?.rating==='down'}
+    data-cluskit-overflow-managed=""
     className="cluskit-bubble-action-btn" data-active={current?.rating==='down'||undefined}
     icon={current?.rating==='down'?<IconDislikeFillRegular size={14}/>:<IconDislikeOutlineRegular size={14}/>}
     onClick={()=>open('down')}/>
@@ -305,6 +344,7 @@ export function LocalRsiActions({messageId,text}:{messageId:string;text:string})
   <span className="cluskit-bubble-sep" aria-hidden/>
   <Tooltip label={current?.rating==='correction'?'已标记纠正':'标记为纠正'} side="bottom" portal>
    <Button size="sm" variant="ghost" aria-label={current?.rating==='correction'?'已标记纠正':'标记为纠正'}
+    data-cluskit-overflow-managed=""
     className="cluskit-bubble-action-btn cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
     icon={current?.rating==='correction'?<IconCheckOutlineRegular size={14}/>:<IconEditOutlineRegular size={14}/>}
     onClick={()=>open('correction')}/>
@@ -479,7 +519,7 @@ export function parseAssetAnswerTable(text:string):ParsedAssetTable|null{
  if(!rawRows.length)return null
  let header=rawHeader
  let rows=rawRows
- if(rawHeader.length===6){
+ if(rawHeader.length===6&&(/状态/u.test(rawHeader[1]??'')||rawHeader[5]==='操作')){
   header=CANONICAL_ASSET_HEADERS
   rows=rawRows.map(r=>{
    const [lifecycle='—',health='—']=(r[1]??'').split(/\s*·\s*/u)
@@ -501,39 +541,52 @@ function openAssetInLedger(sessionId:string|undefined,nodeName:string){
 }
 // Turn 1 资产直答卡：单语义列 + 分页 + 超宽自动冻结首列，点击 @node 芯片直达右栏统一资源台账。
 export function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:string|undefined}){
- const lastIndex=table.header.length-1
+ const actionIndex=table.header.findIndex(h=>/^(?:操作|动作|actions?)$/iu.test(h.trim()))
  const sortedRows=useMemo(()=>{
   const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
   return [...table.rows].sort((a,b)=>naturalCompare((a[0]??'').replace(/^@/u,''),(b[0]??'').replace(/^@/u,'')))
  },[table.rows])
- const columns=useMemo<OpsTableColumn<string[]>[]>(()=>table.header.map((h,j)=>{
-  if(j===0)return {
-   key:'node',
-   header:h,
-   fit:true,
-   render:row=>{const name=(row[0]??'').replace(/^@/u,'');return <Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button>},
+ const columns=useMemo<OpsTableColumn<string[]>[]>(()=>{
+  const renderActions=(row:string[])=><span className="cluskit-icon-bar">
+   <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
+   <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
+  </span>
+  const cols:OpsTableColumn<string[]>[]=table.header.map((h,j)=>{
+   if(j===0)return {
+    key:'node',
+    header:h,
+    fit:true,
+    render:row=>{const name=(row[0]??'').replace(/^@/u,'');return <Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button>},
+   }
+   if(j===actionIndex)return {
+    key:'actions',
+    header:h,
+    align:'center' as const,
+    fit:true,
+    render:renderActions,
+   }
+   const isMono=/IP|内存|内核|SN|UUID|MAC/iu.test(h)
+   const isWideText=/CPU|内核/iu.test(h)
+   return {
+    key:`col-${j}`,
+    header:h,
+    mono:isMono,
+    fit:!isWideText,
+    maxWidth:isWideText?220:undefined,
+    render:row=>row[j]??'—',
+   }
+  })
+  if(actionIndex<0){
+   cols.push({
+    key:'actions',
+    header:'操作',
+    align:'center' as const,
+    fit:true,
+    render:renderActions,
+   })
   }
-  if(j===lastIndex)return {
-   key:'actions',
-   header:h,
-   align:'center' as const,
-   fit:true,
-   render:row=><span className="cluskit-icon-bar">
-    <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
-    <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
-   </span>,
-  }
-  const isMono=/IP|内存|内核|SN|UUID|MAC/iu.test(h)
-  const isWideText=/CPU|内核/iu.test(h)
-  return {
-   key:`col-${j}`,
-   header:h,
-   mono:isMono,
-   fit:!isWideText,
-   maxWidth:isWideText?220:undefined,
-   render:row=>row[j]??'—',
-  }
- }),[table.header,lastIndex,sessionId])
+  return cols
+ },[table.header,actionIndex,sessionId])
  return <div className="cluskit-asset-answer-card" data-testid="cluskit-asset-answer-card" data-kind="资产直答">
   {table.intro&&<div className="cluskit-asset-answer-intro"><OpsMarkdown text={table.intro}/></div>}
   <OpsDataTable
@@ -769,11 +822,13 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     <LocalRsiActions messageId={node.id} text={normalizeEscapedNewlines(block.text)}/>
     {bubbleTaskId&&<Tooltip label="打开 Worker 投影" side="bottom" portal>
      <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" aria-label="Worker 投影"
+      data-cluskit-overflow-managed=""
       icon={<IconTerminalOutlineRegular size={14}/>}
       onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}/>
     </Tooltip>}
     {delivery?.inherited?.targetRefs?.length?<Tooltip label="查看资源台账" side="bottom" portal>
      <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" aria-label="资源台账"
+      data-cluskit-overflow-managed=""
       icon={<IconDatabaseOutlineRegular size={14}/>}
       onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId},cancelable:true}))}/>
     </Tooltip>:null}

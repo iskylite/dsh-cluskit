@@ -35,6 +35,30 @@ const proposalSchema=z.object({independentInputs:z.literal(true).optional(),deci
 const searchSchema=z.object({query:z.string().min(1).max(1024).optional(),filter:z.enum(['all','waiting_user']).optional(),cursor:key.optional(),limit:z.number().int().min(1).max(16).optional()}).strict().refine(q=>q.query||q.filter)
 const readSchema=z.object({ref:z.object({kind:z.enum(['task','contract','report','question','trigger','thread','operation','object','projection','checkpoint']),id:key,taskId:key.optional(),depth:z.number().int().min(0).max(4).optional(),viaSnapshotId:key.optional()}).strict(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(32768).optional()}).strict()
 const output={schema:{type:'object' as const,additionalProperties:true},render:(_q:unknown,value:unknown)=>[{type:'text' as const,text:JSON.stringify(value)}]}
+const FACT_TOOL_MAX_BYTES=12*1024
+const FACT_TRUNCATE_SUFFIX='\n\n（结果已按路由上下文上限截断；如需完整明细请缩小查询范围或直接委托后台任务查询。）'
+function boundFactResult<T extends {answer:string}>(payload:T,maxBytes=FACT_TOOL_MAX_BYTES):T&{truncated?:true}{
+ if(Buffer.byteLength(JSON.stringify(payload),'utf8')<=maxBytes)return payload
+ const raw=payload.answer
+ let lo=0,hi=raw.length,best=0
+ while(lo<=hi){
+  const mid=(lo+hi)>>1
+  let end=mid
+  if(end>0&&end<raw.length){const c=raw.charCodeAt(end-1);if(c>=0xd800&&c<=0xdbff)end--}
+  const test={...payload,truncated:true as const,answer:raw.slice(0,end)+FACT_TRUNCATE_SUFFIX}
+  if(Buffer.byteLength(JSON.stringify(test),'utf8')<=maxBytes){best=end;lo=mid+1}
+  else hi=mid-1
+ }
+ const clipped=best>0?(raw.slice(0,best).replace(/\n[^\n]*$/u,'')||raw.slice(0,best)):''
+ return {...payload,truncated:true as const,answer:clipped+FACT_TRUNCATE_SUFFIX}
+}
+const factOutput={schema:{type:'object' as const,additionalProperties:true},render:(_q:unknown,value:unknown)=>{
+ if(value&&typeof value==='object'&&typeof (value as {answer?:unknown}).answer==='string'){
+  return [{type:'text' as const,text:JSON.stringify(boundFactResult(value as {answer:string}))}]
+ }
+ const raw=JSON.stringify(value)
+ return [{type:'text' as const,text:Buffer.byteLength(raw,'utf8')<=FACT_TOOL_MAX_BYTES?raw:JSON.stringify({ok:false,truncated:true,answer:FACT_TRUNCATE_SUFFIX.trim()})}]
+}}
 const toolNames=['assistant_router_search','assistant_router_read','assistant_router_propose']
 const factTools=['assistant_router_asset_fact','assistant_router_platform_catalog','assistant_router_task_summary'] as const
 toolNames.push(...factTools)
@@ -45,7 +69,7 @@ const fixed=(messageId:string,content:string,source:UserMessage['source']={kind:
 const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'assistant_router_failed'
 const baseSystem=`禁止思考、禁止输出推理过程或过渡说明，直接调用工具输出结构化分拣结论。
 你是用户的个人运维助手前台轻量分拣协调器（Router）。每轮只快速分拣当前一条新消息，不在主线上亲自撰写长篇对话回复。
-对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。
+对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。**严禁**将追问当前/最近任务状态、进度、中断原因或界面异常标签（如「对账核实」「等待处理」「还在跑吗」「为什么失败/中断」「哪里对账」）的消息分拣为 kind="chat"；若本地台账可答则先调用 assistant_router_task_summary 再提交 kind="reply"，若需查询远端 MCP 作业实时状态则提交 accept 交给 Worker。
 按动态能力摘要与本地事实判断可用能力，目标与授权由宿主核验。
 用户在讨论命令、作业状态或示例时，只按 chat 分派讨论，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题若需结合 capabilities 简短说明，可提交 reply 或 clarify；不暴露内部标识、推理或敏感资料。
 当前路由通道的工具不代表平台能力。不得据此断言没有 MCP 或不能派发任务。发现请求不要求用户先建计划。
@@ -53,7 +77,7 @@ const baseSystem=`禁止思考、禁止输出推理过程或过渡说明，直�
 普通聊天一律直接调用 assistant_router_propose 提交 kind="chat"。调用任何工具前不要输出过渡语、草稿或 PUBLIC_REPLY。只有 publicReply=true 且确定无需工具、直接给出最终短答时，才在首行单独写 PUBLIC_REPLY，下一行开始正文。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
 当本条只带一个附件且用户明确要求阅读、总结或分析时，提交 accept、保留整句原文 quote，并必须显式设置 readAttachment:true，不拆分、不自行回答附件内容。正文仅在受控任务内按需读取；只保存附件并问无关问题时提交 reply 直接回答问题（不得设置 readAttachment:true），不推断内容或声称已读；只上传、阅读意图不清或要读多个附件时请先澄清（不得设置 readAttachment:true）。
-本地只读事实工具（仅用于直接回答本地只读问答 kind="reply"，零远端调用）：当用户单纯询问资产/节点/机柜/POD 的台账信息时调用 assistant_router_asset_fact；单纯询问已接入 MCP 连接、工具目录或能力域时调用 assistant_router_platform_catalog；单纯询问刚才/历史任务进展或摘要时调用 assistant_router_task_summary，拿到结果后提交 kind="reply" 原样呈现。不要为本地事实问答 accept 建任务，不要先 search 旧任务。**Router 只做分拣，不做缺参审查：只有不依赖外部/本地事实的纯通用对话（chat）、当前上下文明确可直接绑定的操作，或自带只读工具能直接回答的纯事实问答（reply/query），才由 Router 自行处理；凡是需要查事实、看文件/附件、翻历史、查台账/模板/Skill 或执行排查与操作的请求，只要 Router 自己不知道具体目标、范围、背景或参数（如“这三个 pod”“按上次的方案”“查下刚生成的日志”“刚才纳管的节点”等），一律直接提交 accept（填写 business、title 与精确原文 quote）交由下游 Worker 自行查证与消解。严禁 Router 因为自己不知道就提前 clarify 追问、预先查工具或拒答；只有 Worker 查完自身可用来源后仍明确缺项或有歧义时，才由 Worker 向用户提问。**
+本地只读事实工具（仅用于直接回答本地只读问答 kind="reply"，零远端调用）：当用户单纯询问资产/节点/机柜/POD 的台账信息时调用 assistant_router_asset_fact（**仅限查询指定节点/机柜/POD 或明确要求查看全量台账概览；若用户追问「刚才纳管了哪些节点」「刚才发现了哪些设备」「上次任务的产出/节点列表」等近期任务产出，严禁调用无过滤的 assistant_router_asset_fact 拉全量台账**——仅要任务摘要时调 assistant_router_task_summary，需要核对具体任务产出节点清单时直接提交 kind="accept" 交由 Worker 核实）；单纯询问已接入 MCP 连接、工具目录或能力域时调用 assistant_router_platform_catalog；单纯询问刚才/历史任务进展或摘要时调用 assistant_router_task_summary，拿到结果后提交 kind="reply" 原样呈现。不要为纯静态本地事实问答 accept 建任务，不要先 search 旧任务。**Router 只做分拣，不做缺参审查：只有不依赖外部/本地事实的纯通用对话（chat）、当前上下文明确可直接绑定的操作，或自带只读工具能直接回答的纯事实问答（reply/query），才由 Router 自行处理；凡是需要查事实、看文件/附件、翻历史、查台账/模板/Skill 或执行排查与操作的请求，只要 Router 自己不知道具体目标、范围、背景或参数（如“这三个 pod”“按上次的方案”“查下刚生成的日志”“刚才纳管的节点”等），一律直接提交 accept（填写 business、title 与精确原文 quote）交由下游 Worker 自行查证与消解。严禁 Router 因为自己不知道就提前 clarify 追问、预先查工具或拒答；只有 Worker 查完自身可用来源后仍明确缺项或有歧义时，才由 Worker 向用户提问。**
 多个独立目标、顺序多步骤（如“先查 A，再查 B，同时检查 C，最后整理汇总”）或条件分支委托（如“先体检，若异常则排查，若正常则纳管/汇总”），**必须**按原文顺序分别拆分为多条 accept 意图并依次精确 quote 原文子句，宿主会自动编排为多节点 TaskFlow（**注：纯发现并纳管属于 discovery 单任务的连续两阶段，整体作为一个 discovery 任务，严禁拆成两条 accept**；只有跨不同业务域编排时才建 TaskFlow，并将发现与纳管整体作为节点 1）；只有真正单一简单目标才使用单条 accept。结构复杂或含分支/审批门时，在 accept 上可选填写 nodeKey（节点标识）、dependsOn（上游 nodeKey 数组，空数组表示并行起点）、nodeKind（可执行步骤一律填 task；仅人工确认门禁填 approval_gate；纯无任务路由分流点才填 condition_branch）与 conditionExpr（如 anomaly、healthy 或 {"kind":"anomaly","fromNodeKey":"step0"}），宿主优先按结构化依赖建边。提交提案时，当前 inputId 必须提交一次 decisions 项，其 intents 可包含多个意图。每个 intent 必须 quote 原文精确片段；唯一片段省略span，重复片段须用 span={start,end}（JavaScript UTF-16下标，end不包含在内，原文slice必须精确等于quote）。所有实质原文都须覆盖，不能遗漏或重叠。
 若输入带 replyTo（引用回复，含 quoteExcerpt / targetRefs / clusterScope），必须紧扣被引用消息内容理解用户追问或续办意图，不能忽略引用上下文跑题。
 注：当消息既包含本地/MCP查询又要求检查节点实时状态（如磁盘/GPU/负载/健康）并汇总时，不要仅因查到本地目录就用 kind="reply" 截胡整个请求，而要将各子目标按多条 accept 拆解进 TaskFlow。
@@ -89,16 +113,25 @@ function systemPromptForLane(isReferencedTaskLane:boolean):string{
 }
 const system=systemPromptForLane(true)
 
+function unwrapFrozenBatch<T extends object>(raw:unknown):T{
+ let cur=raw
+ for(let i=0;i<16&&cur&&typeof cur==='object'&&'frozenBatch' in cur;i++){
+  const next=(cur as {frozenBatch?:unknown}).frozenBatch
+  if(!next||typeof next!=='object')break
+  cur=next
+ }
+ return cur as T
+}
 type PendingQuestionManifestItem={questionId:string;taskId:string;expectedVersion:number;expectedRevision?:number;expectedControlRevision?:number}
 type Original=Pick<AssistantInput,'inputId'|'content'>&Partial<Pick<AssistantInput,'priorOwnership'|'referenceTaskId'>>
 function originalsFrom(content:string){
- const manifest=JSON.parse(content) as {inputs?:Original[];frozenBatch?:{inputs:Original[]}}
- return manifest.frozenBatch?.inputs??manifest.inputs??[]
+ const manifest=unwrapFrozenBatch<{inputs?:Original[]}>(JSON.parse(content))
+ return manifest.inputs??[]
 }
 function pendingQuestionsFrom(content:string):PendingQuestionManifestItem[]{
  try{
-  const manifest=JSON.parse(content) as {pendingQuestions?:unknown[];frozenBatch?:{pendingQuestions?:unknown[]}}
-  const list=manifest.frozenBatch?.pendingQuestions??manifest.pendingQuestions
+  const manifest=unwrapFrozenBatch<{pendingQuestions?:unknown[]}>(JSON.parse(content))
+  const list=manifest.pendingQuestions
   if(!Array.isArray(list))return []
   return list.filter((q):q is PendingQuestionManifestItem=>Boolean(q&&typeof q==='object'&&typeof (q as {questionId?:unknown}).questionId==='string'&&typeof (q as {taskId?:unknown}).taskId==='string'&&typeof (q as {expectedVersion?:unknown}).expectedVersion==='number'))
  }catch{return []}
@@ -474,10 +507,10 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      return {stored:true,stale:item.staleProposal,batchId:batch.batchId}
     }})
     for(const [name,description] of [
-     [factTools[0],'只读查询本地 UModel 资产台账（零远端调用）。query 可选：传节点/机柜/POD 名称、编号或 IP 查询单个对象；省略或传“全部/所有/已纳管”返回全部已纳管资产台账。'],
+     [factTools[0],'只读查询本地 UModel 资产台账（零远端调用）。仅限查询指定节点/机柜/POD/IP 或全量台账概览；若用户问的是「刚才纳管/发现了哪些节点」等近期任务产出，勿调此工具全量查询，应按任务摘要或 accept 处理。'],
      [factTools[1],'只读查询本地已接入的 MCP 连接与工具目录/能力域（零远端调用）。query 可选，用于按连接/工具/域过滤。'],
      [factTools[2],'只读查询本助手最近任务摘要（零远端调用）。query 可选，用于按任务标题关键词过滤。'],
-    ] as const) agentCtx.tools.register({name,description,parameters:{type:'object',properties:{query:{type:'string'}},additionalProperties:false},output,
+    ] as const) agentCtx.tools.register({name,description,parameters:{type:'object',properties:{query:{type:'string'}},additionalProperties:false},output:factOutput,
      async execute(raw){if(!item)throw Error('router_identity_missing');const batch=current(item)
       try{
        if(name===factTools[0]){
@@ -485,13 +518,16 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
         const query=parsed.success?(parsed.data.query??''):''
         const result=store.readTx(d=>assetFactsIn(d,batch.sourceSessionId,query))
         const table=formatAssetFactsTable(result)
+        const totalCount=result.totalCount??result.rows.length
+        const shownCount=totalCount>20?Math.min(result.rows.length,10):result.rows.length
         const hint='\n\n> 提示：以上为本地 UModel 台账记录（零远端探测）。如需核对实时在线状态、磁盘或 GPU，可补充指令发起实时只读检查。'
-        return {...result,answer:table?table+hint:(query.trim()?`当前资产台账中未找到名称或编号为 ${query.trim()} 的资产（未进行远端探测）。如需在线发现或实时检查，请明确发起检查请求。`:'当前尚无已纳管资产记录（未进行远端探测）。')}
+        const answer=table?table+hint:(query.trim()?`当前资产台账中未找到名称或编号为 ${query.trim()} 的资产（未进行远端探测）。如需在线发现或实时检查，请明确发起检查请求。`:'当前尚无已纳管资产记录（未进行远端探测）。')
+        return boundFactResult({query:result.query,matched:result.matched,ambiguous:result.ambiguous,totalCount,shownCount,answer})
        }
        const parsed=listSchema.safeParse(raw&&typeof raw==='object'?raw:{})
        const query=parsed.success?(parsed.data.query??''):''
-       if(name===factTools[1]){const facts=store.readTx(d=>platformFactsIn(d,batch.sourceSessionId));return {...facts,answer:platformCatalogAnswer(facts,query)}}
-       const result=store.readTx(d=>taskSummariesIn(d,batch.sourceSessionId,query));return {...result,answer:formatTaskSummaries(result)}
+       if(name===factTools[1]){const facts=store.readTx(d=>platformFactsIn(d,batch.sourceSessionId));return boundFactResult({connections:facts.connections.length,assets:facts.assets,plans:facts.plans,answer:platformCatalogAnswer(facts,query)})}
+       const result=store.readTx(d=>taskSummariesIn(d,batch.sourceSessionId,query));return boundFactResult({query:result.query,count:result.rows.length,answer:formatTaskSummaries(result)})
       }catch(error){
        return {ok:false,answer:`本地只读事实查询暂不可用（${errorCode(error)}），请根据用户意图继续分类路由。`}
       }
@@ -508,7 +544,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   }
   let exists=false
   try{const read=await ctx.sessionPersistence.open(SessionId(ref.executionSessionId),'read');await read.close();exists=true}catch(e){if(!types.isNativeError(e)||e.name!=='SessionPersistenceNotFoundError')throw e}
-  const config={agentOptions:{...model},setup}
+  const config={agentOptions:{maxTokens:4096,...model},setup}
   const handle=exists?await ctx.agents.resume({resumeSessionId:SessionId(ref.executionSessionId),...config}):await ctx.agents.create({sessionId:SessionId(ref.executionSessionId),meta:internalSessionMeta(store,ref.executionSessionId,cwd),...config})
   item={ref,handle};residents.set(ref.laneKey,item)
   if(compaction)item.compaction=compaction
@@ -674,8 +710,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    let deferCode:string|undefined
    try{
     if(result.error)throw Error('router_stored_failure')
-    const manifest=row?JSON.parse(String(row.content)):undefined
-    if((manifest?.frozenBatch??manifest)?.publicReplyProtocol!==1&&JSON.parse(result.rawText).decisions.some((d:AssistantDecision)=>d.kind==='reply'||d.intents?.some(i=>i.kind==='reply')))throw Error('unverified_legacy_reply')
+    const manifest=row?unwrapFrozenBatch<{publicReplyProtocol?:number}>(JSON.parse(String(row.content))):undefined
+    if(manifest?.publicReplyProtocol!==1&&JSON.parse(result.rawText).decisions.some((d:AssistantDecision)=>d.kind==='reply'||d.intents?.some(i=>i.kind==='reply')))throw Error('unverified_legacy_reply')
     const applied=commitOrDefer(sessionId,result.requestKey,result.inputIds,result.rawText,originals)
     if(applied.results.some(r=>r.kind==='unavailable'))deferCode='stored_proposal_unavailable'
     enqueueIntakeOffer(sessionId,result.requestKey,applied.results)
@@ -763,6 +799,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     })
    })
    item.onThinking=id=>{if(id===batch.batchId)preview.thinking()}
+   const priorHistoryBytes=Buffer.byteLength(JSON.stringify(agent.session.deriveMessages()))
    agent.followup(fixed(batch.messageId,batch.content))
    let timedOut=false
    const timeout=setTimeout(()=>{timedOut=true;agent.cancel({kind:'user'},{keepInbox:true})},90_000);timeout.unref()
@@ -898,6 +935,12 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});await flushIntakeOffers(batch.sourceSessionId);return
    }
    if(item.rotation){
+    if(item.rotation==='router_rotation_needed'&&priorHistoryBytes<32*1024){
+     router.failBatch(batch,{code:'router_tool_result_budget',indeterminate:false})
+     inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable','消息已保存，但路由查询返回的数据量超出单步上下文上限。请缩小查询范围（例如指定具体节点/POD），或说明需要发起后台任务查询。')})
+     router.markApplied(batch)
+     delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});return
+    }
     const next=router.rotateEpoch(item.ref,{reason:referencedTask(batch)?'task_reference_boundary':item.rotation,historyBytes:Buffer.byteLength(JSON.stringify(agent.session.deriveMessages()))})
     await closeResident(item.ref.laneKey)
     if(next.batch){batch=next.batch;continue}
@@ -924,6 +967,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   }
   router.failBatch(batch,{code:'router_input_budget',indeterminate:false})
   inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable','原文已保存，消息和相关资料超出模型上限，请拆分委托后重新提交。')});router.markApplied(batch)
+  await options.project(batch.sourceSessionId).catch(()=>{})
  }
  async function processLane(sessionId:string,first:AssistantInput,laneKey:string,policy:ReturnType<typeof policyState>,modelRef:string){
   if(closed||!router||!inbox)return
@@ -933,7 +977,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const lane=store.readTx(tx=>{
    const prior=tx.prepare("SELECT content FROM router_epoch_batches WHERE epoch_id=? ORDER BY rowid DESC LIMIT 1").get(epoch.epochId)
    if(!prior)return tx.prepare('SELECT 1 FROM router_carriers WHERE epoch_id=? LIMIT 1').get(epoch.epochId)&&first.referenceTaskId?'task_reference_boundary':undefined
-   const raw=JSON.parse(String(prior.content)),previous=raw.frozenBatch??raw
+   const previous=unwrapFrozenBatch<{inputs?:{referenceTaskId?:string}[];pendingQuestions?:unknown[]}>(JSON.parse(String(prior.content)))
    if(first.referenceTaskId!==previous.inputs?.[0]?.referenceTaskId||previous.pendingQuestions?.length)return 'task_reference_boundary'
   })
   if(lane||queries.needsHistoryBoundary(epoch.epochId,first.inputId)){

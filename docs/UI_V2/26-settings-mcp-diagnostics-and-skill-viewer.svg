@@ -59,7 +59,7 @@
     <text x="246" y="223" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">已识别 Cluskit2 · 原生适配</text>
     <rect x="326" y="209" width="128" height="20" rx="10" fill="#DCFCE7"/>
     <text x="390" y="223" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">38 工具 · 5 官方 Skill</text>
-    <text x="72" y="250" class="sans" font-size="11" fill="#475569">握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://</text>
+    <text x="72" y="250" class="sans" font-size="11" fill="#475569">握手自动完成：7 子域零 AI 映射 · 绑定异步进度查询 / runc 算例 / NHC 源 / BMC 复位规则 · 只读同步官方 skill://</text>
     <rect x="814" y="220" width="74" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
     <text x="851" y="237" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">展开工具 ▾</text>
 
@@ -234,7 +234,7 @@
   <text x="978" y="256" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
   <text x="996" y="256" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">握手自动识别 Cluskit2-MCP</text>
   <text x="968" y="278" class="sans" font-size="11.5" fill="#475569">零 AI 映射 7 子域、自动接入异步</text>
-  <text x="968" y="296" class="sans" font-size="11.5" fill="#475569">对账/runc 算例/BMC 复位规则，并</text>
+  <text x="968" y="296" class="sans" font-size="11.5" fill="#475569">进度查询 / runc 算例 / BMC 复位规则，并</text>
   <text x="968" y="314" class="sans" font-size="11.5" fill="#475569">自动只读同步官方 skill:// 指南。</text>
 
   <circle cx="978" cy="404" r="10" fill="#DC2626"/>

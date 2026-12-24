@@ -316,3 +316,71 @@ CREATE TABLE assistant_attachments (
    - `COLUMN_PATTERNS.inbandIp` 补充 `ipv4` / `ipv4_addr` / `ipv4_address` / `ip_addr` / `ip_address` 等常见别名；
    - 新增 `selectHeaderRow`（支持显式 1-based `headerRow` 覆盖或前 10 行自动评分探测），统一覆盖 CSV/TSV、`officeKit`、纯 Node `.xlsx` 与 Python `openpyxl` 四条解析路径；
    - 输出准确的 1-based 源行号 `rowNumber`、`headerRow` 与 `autoDetectedHeaderRow`。
+
+---
+
+### 7.3 通用 MCP 异步作业接管：异步约定、后台作业台账与 Worker 挂起续跑（2026-12-24）
+
+#### 7.3.1 问题根因（T-0003「更新 p7c2 BMC 固件」实测）
+1. **远端异步、本地同步**：`config_update(update_fw, sync=false)` 已立即返回 `task_id` 与 `state=RUNNING`，但 Worker 只能在**同一认知回合内**用 `task_stream(wait_ms=60000)` 自行长轮询；`ops_operations=0`、`run_wait_members` 只有 `user_input`，运行时完全不知道存在后台作业。
+2. **后台等待只认受管动作**：`validateWaitsIn` 要求 `external_operation` 必须指向 `ops_waits/ops_operations`（仅 action plan / 发现租约会生成），Worker 直调 MCP 产生的远端作业**无合法 Wait 目标**可挂。
+3. **认知预算被作业时长吞噬**：`call_limit=8` 的 Run 被 60 s 长轮询逐次消耗，BMC 刷写（分钟级）大概率在出终态前耗尽预算，远端作业继续执行而本地无人跟踪、无投影、无续跑。
+4. **识别方案不可专用**：若按 `mode=async` / `task_id` / `task_stream` 硬编码，只对 cluskit2 成立；接入其他 MCP 即失效。仅靠"任务语义"也不足——语义只能判断"该不该后台化"，而"能否被跟踪"取决于结果中是否存在**可查询的句柄**与**可用的只读查询工具**。
+
+#### 7.3.2 设计原则
+- **语义与事实分离**：语义（模型 / 启发式）只用于**生成异步约定**或**运行时申报作业**；作业是否成立、何时终结由运行时依据**已固化约定 + 真实回执**确定性裁决。
+- **与 MCP 无关**：识别只依赖 MCP 协议形态（`structuredContent` / JSON 文本、工具注解 `readOnlyHint`、`inputSchema`），不依赖服务端名称或工具名白名单。
+- **查询只读、同连接**：任何轮询工具必须是**同一连接**下风险等级为 `read` 的工具，经 Gateway 手动通道（`manual=true`，强制只读守卫）调用并留痕于 `mcp_connection_calls(session_id='mcp-job-tracker')`。
+- **只接管"已发起"的作业**：审批/确认仍在调用前完成；本机制不放宽任何写权限。
+
+#### 7.3.3 四层识别（由强到弱）
+| 层 | 触发 | 句柄与轮询方式 | `tracker` |
+| :--- | :--- | :--- | :--- |
+| **L0 · MCP 原生 Tasks** | 回执为 `CreateTaskResult`（`result.task.taskId`，MCP 2025-11-25 Tasks / `io.modelcontextprotocol/tasks` 扩展） | `tasks/get` 读状态（`working`/`input_required`→running；`completed`/`failed`/`cancelled` 终态） | `native_task` |
+| **L1 · 异步约定（主力）** | 工具存在 `suggested/confirmed` 约定，且回执中句柄存在、状态归类为 running、且调用参数**不含**该句柄（排除"查询已有作业"） | 约定内 `poll.tool` + `poll.args`（`{handle}` 占位） | `contract` |
+| **L2 · Worker 申报（兜底）** | 无约定或约定未命中时，Worker 依据语义调用 `assistant_worker_track_job` | 运行时校验句柄确实出现在该调用回执、轮询工具同连接只读后登记；同时沉淀为 `declared/suggested` 约定 | `declared` |
+| **L3 · 长阻塞同步调用脱离回合** | 无异步模式、单次调用即阻塞数分钟 | 运行时在回合外代发调用（预留，`v0.0.9`） | — |
+
+> L0 请求侧"任务增强"（在 `tools/call` 中携带 `task` 参数）需同步持久化工具 `execution.taskSupport`，本期仅实现回执侧识别与 `tasks/get` 轮询，请求侧随 L3 一并落地。
+
+#### 7.3.4 异步约定（Async Contract v1）
+约定按 `(connection_id, tool_name)` 存于 `mcp_tool_async_contracts`，**绑定 `definition_digest`**，工具定义变化即失效并重新推断。路径均相对"业务载荷"（`structuredContent`，否则为首段 JSON 文本）。
+```json
+{
+  "version": 1,
+  "handle": { "paths": ["$.task_id", "$.job_id", "$.taskId", "$.id"] },
+  "state":  { "paths": ["$.state", "$.status"],
+              "running":   ["RUNNING","PENDING","QUEUED","IN_PROGRESS","WORKING","STARTED","SUBMITTED","ACCEPTED","DISPATCHED"],
+              "completed": ["COMPLETE","COMPLETED","SUCCEEDED","SUCCESS","DONE","FINISHED"],
+              "failed":    ["FAILED","FAILURE","ERROR","PARTIAL_FAILED","TIMEOUT"],
+              "cancelled": ["CANCELED","CANCELLED","ABORTED"] },
+  "poll":   { "tool": "task_status", "args": { "task_id": "{handle}" } },
+  "intervalMs": 5000, "maxIntervalMs": 30000, "timeoutMs": 21600000
+}
+```
+- **启发式推断（`source=heuristic`，零 Token）**：首次命中某工具且无约定时，在同连接中寻找满足以下条件的轮询工具：风险 `read`、工具名含 `status|get|query|info|poll|describe|show` 语义词、`inputSchema` 含形如 `task_id|job_id|operation_id|run_id|request_id|id` 的字符串参数；据此生成 `poll.args` 与句柄候选路径。推断失败记为 `disabled`（同 digest 不再重复推断）。
+- **Worker 申报沉淀（`source=declared`）**：L2 成功登记后若该工具无约定，写入 `suggested` 约定，下一次即走 L1 自动接管。
+- **人工确认（`source=manual`）**：设置页可将约定置为 `confirmed` / `disabled` 或改写（RPC `listAsyncContracts` / `saveAsyncContract`）。`suggested` 与 `confirmed` 均可自动接管——因为接管本身要求"回执句柄 + running 状态"双重事实，误判代价仅为一次多余的只读轮询。
+
+#### 7.3.5 后台作业台账与等待对接
+- **`mcp_jobs`**（迁移 `060_mcp_async_jobs.sql`）：`job_id`、`task_id/run_id/session_id`、`connection_id/revision`、`origin_call_id/origin_tool`、`handle`、`tracker`、冻结的 `contract_json`、`state ∈ {running, completed, failed, cancelled, unknown}`、`remote_state`、`last_summary`、`last_poll_call_id/error`、`poll_errors`、`agent_peeks`、`next_poll_at/lease_until`、`deadline_at`、`settled_at`；`UNIQUE(connection_id, handle)` 防重复登记。
+- **Wait 目标**：`run_wait_members(kind='external_operation', target_ref='mcp_job:<job_id>', target_version=1)`；`validateWaitsIn` 校验作业属于本任务，`resolveExternalWaitOutcomeIn` 读 `mcp_jobs` 终态。
+- **终态即续跑**：与受管动作不同，MCP 作业**任一终态（含 failed/unknown）均视为 Wait 满足**，由后继 Run 携带 `outcomeSummary`（远端状态、最后摘要、轮询回执 ID）恢复 Worker，由其判断重试/诊断/汇报；仅 Wait 超时（`deadline_at`）走 `wait_failed` 诊断。
+- **通用轮询器**：Gateway 内置 2 s 节拍，按 `next_poll_at` 取到期作业，`lease_until` CAS 防多进程重复；退避 `intervalMs × 1.5^n` 至 `maxIntervalMs`；连续 5 次无法解析状态或调用失败 → `unknown`；超过 `deadline_at` → `unknown(timeout)`。写入提交后由既有 `onWriteCommit → advanceWaits` 推进后继 Run。
+
+#### 7.3.6 Worker 侧契约
+1. **登记即提示**：L0/L1 命中时 MCP 回执附 `backgroundJob`，渲染给模型的文本追加「后台作业已接管」提示，明确要求立即 `assistant_worker_report({kind:"waiting", waits:[{kind:"external_operation", targetRef:"mcp_job:<id>", targetVersion:1}]})` 结束回合。
+2. **长轮询拦截**：对仍在 running 的已接管作业，若 Worker 以其句柄调用工具并携带阻塞参数（`wait_ms|wait|wait_seconds|timeout|timeout_ms|block|follow|watch` 为真/大于 0），或非阻塞窥视超过 2 次，Gateway 直接拒绝并返回挂起指引，不再消耗远端与认知预算。
+3. **兜底不丢作业**：`persistReport` 在 Worker 直接输出结论（`ready`）或宿主因预算/看门狗生成 `failed/blocked` 时，若本任务仍有 running 作业，自动改写为 `waiting` 并挂载全部作业 Wait，杜绝"回合结束、远端仍在刷写、本地无人跟踪"。
+4. **可见性**：`assistant_worker_context.externalJobs` 与右栏外部作业卡片同步呈现 `mcp_jobs`（来源 `mcp_job`），任务徽章沿用 `external_operation_running →「后台作业执行中」`。
+
+#### 7.3.7 验收门禁
+| 场景 | 期望 |
+| :--- | :--- |
+| 任意 MCP：写工具回执含 `{job_id, status:"queued"}`，同连接有只读 `get_job_status(job_id)` | 无需任何配置自动登记 `mcp_job`，Worker 挂起，作业终态后自动续跑 |
+| cluskit2 `config_update(sync=false)` | 经启发式约定（`task_status(task_id)`）自动接管，**不再**出现 `task_stream(wait_ms=60000)` 循环 |
+| 查询类调用（参数含既有句柄，如 `task_status(task_id)`） | 不登记新作业 |
+| Worker 对 running 作业发起 `wait_ms>0` 查询 | 被拒绝并返回挂起指引 |
+| Worker 回合结束时作业仍 running | 报告自动改写为 `waiting`，任务显示「后台作业执行中」 |
+| 远端失败 | Wait 满足，后继 Run 携带失败摘要恢复，可走重试确认 |
+| 轮询工具非只读 / 跨连接 / 句柄不在回执中 | L2 申报被拒绝 |

@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Button,Input,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconCheckOutlineRegular,IconCloseOutlineRegular,Input,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 
 export type StageCardState=
  | 'pending_confirm'
@@ -80,7 +80,7 @@ export function StageArtifactCard(p:StageArtifactCardProps){
     <Tag>SFTP 上传中</Tag>
    </div>
    <div style={{display:'flex',gap:12,fontSize:11,marginBottom:8}}>
-    <span style={{color:p.state==='local_hash'?'#2563eb':'#16a34a'}}>1. 本地校验 {p.state!=='local_hash'?'✓':''}</span>
+    <span style={{display:'inline-flex',alignItems:'center',gap:4,color:p.state==='local_hash'?'#2563eb':'#16a34a'}}>1. 本地校验 {p.state!=='local_hash'?<IconCheckOutlineRegular size={12}/>:null}</span>
     <span style={{color:p.state==='uploading'?'#2563eb':p.state==='remote_verify'?'#16a34a':'#6b7280'}}>2. SFTP 流式上传 {pct}%</span>
     <span style={{color:p.state==='remote_verify'?'#2563eb':'#6b7280'}}>3. 远端 SHA256</span>
    </div>
@@ -101,7 +101,7 @@ export function StageArtifactCard(p:StageArtifactCardProps){
  if(p.state==='dedup_hit'||p.state==='ready'){
   return <div className="cluskit-a2ui-card" data-testid="stage-done-card" style={{padding:12,border:'1px solid #bbf7d0',borderRadius:10}}>
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
-    <strong>{p.state==='dedup_hit'?'⚡ 远端命中同哈希（秒传）':'✓ 远端文件已就绪'}</strong>
+    <strong style={{display:'inline-flex',alignItems:'center',gap:4}}>{p.state==='dedup_hit'?'远端命中同哈希（秒传）':<><IconCheckOutlineRegular size={14}/><span>远端文件已就绪</span></>}</strong>
     <Tag>{p.state==='dedup_hit'?'秒传复用':'已完成'}</Tag>
    </div>
    <div style={{fontSize:12,color:'var(--dsh-text-muted,#4b5563)',marginBottom:6}}>
@@ -125,7 +125,7 @@ export function StageArtifactCard(p:StageArtifactCardProps){
  const isSpace=p.state==='failed_space'
  return <div className="cluskit-a2ui-card" data-testid="stage-failed-card" style={{padding:12,border:'1px solid #fecaca',borderRadius:10}}>
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
-   <strong>{isSpace?'✕ 远端暂存空间不足':'✕ 远端文件投递失败'}</strong>
+   <strong style={{display:'inline-flex',alignItems:'center',gap:4}}><IconCloseOutlineRegular size={14}/><span>{isSpace?'远端暂存空间不足':'远端文件投递失败'}</span></strong>
    <Tag>失败</Tag>
   </div>
   <div style={{fontSize:12,color:'#991b1b',marginBottom:6}}>

@@ -20,7 +20,7 @@ function snapshot(d:DatabaseSync){
    const table=String(row.name),withoutRowid=/WITHOUT\s+ROWID/i.test(String(row.sql))
    const primary=d.prepare('PRAGMA table_info('+table+')').all().filter(column=>Number(column.pk)>0).sort((a,b)=>Number(a.pk)-Number(b.pk)).map(column=>String(column.name)).join(',')
    const data=d.prepare(withoutRowid?'SELECT * FROM '+table+' ORDER BY '+primary:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()
-   const drop=table==='tasks'?['completion_policy','completed_by']:table==='ops_assets'?['manual_owner','manual_note','asset_role','fabric_plane','attributes_json']:[]
+   const drop=table==='tasks'?['completion_policy','completed_by']:table==='runtime_limits'?['worker_session_reuse_sec','model_slots','max_resident']:table==='ops_assets'?['manual_owner','manual_note','asset_role','fabric_plane','attributes_json']:[]
    return [table,drop.length?data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!drop.includes(key)))):data]
   }))}
 }

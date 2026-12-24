@@ -1,6 +1,6 @@
-# `docs/UI_V2` — 个人运维助手 V2 全量 33 张索引视觉与交互设计图集（`00–33`）
+# `docs/UI_V2` — 个人运维助手 V2 全量 34 张索引视觉与交互设计图集（`00–34`）
 
-本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 四大 UI Shell 模块化（`TaskDetailShell` / `A2UI Card Shell` / `EntityDetailShell` / `SettingsPageShell`）+ 在线热备份 `.tar.gz` 一键导入/导出 + `MatrixHeatmapView` & `RawLogViewer` 共享组件」** 全量重构并按相关性重排的 **33 张正式索引 SVG 设计原型（不含未登记扩展图 `30`；零 `TMP-*` 临时图）**。
+本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 四大 UI Shell 模块化（`TaskDetailShell` / `A2UI Card Shell` / `EntityDetailShell` / `SettingsPageShell`）+ 在线热备份 `.tar.gz` 一键导入/导出 + `MatrixHeatmapView` & `RawLogViewer` 共享组件」** 全量重构并按相关性重排的 **34 张正式索引 SVG 设计原型（不含未登记扩展图 `30`；零 `TMP-*` 临时图）**。
 
 > **100% 三方强一致声明**：本目录与 [《个人运维助手-V2架构与交互重构设计.md》](../个人运维助手-V2架构与交互重构设计.md)、[《V2补丁1》](../个人运维助手-V2补丁-任务详情重构与Watchdog异常诊断设计Patch.md)、[《V2补丁2》](../个人运维助手-V2补丁2-万卡规模容量、单任务闭环与交互统一设计Patch.md)、[《V2补丁3》](../个人运维助手-V2补丁3-双模定时任务、本地加密凭据库与台账层级认证设计Patch.md) 及前后端代码（`packages/plugin-ops-ui/`、`packages/plugin-ops-store/`、`packages/plugin-cluskit-ops/`）保持严格一致；旧目录 [`docs/UI`](../UI/README.md) 仅保留 V1 历史归档。
 
@@ -16,15 +16,17 @@
    - **S1 · 底排按钮统一靠右**：所有卡片/弹窗底部操作条主次按钮一律靠右对齐（左侧仅放统计/摘要/状态提示）。
    - **S2 · 左文右钮单行省略 + 通用 Hover 全文（`OverflowTooltip` / `OverflowTooltipHost`）**：同行左文右钮时，左侧文本必须单行溢出省略（`…`）+ Hover Tooltip 全文，不得挤压右侧按钮或换行错位。
      - **统一组件与全局兜底**：全插件统一使用 `OverflowTooltip` + `OverflowTooltipHost`（`packages/plugin-ops-ui/client/overflow-tooltip.tsx` + `overflow-tooltip.css`），复用 DSH 原生 Tooltip token（`--dsw-alias-tooltip-bg` / `--dsw-alias-tooltip-label` / `--dsw-radius-sm`）与 `onlyWhenClipped` + `portal` 机制；全局宿主 `OverflowTooltipHost` 在 `sidebar.panellist` 与 `main` 槽位挂载（单例所有权防重复），仅在真正横向溢出（`scrollWidth > clientWidth + 1`）时触发（悬停延迟 `250ms`、支持视口边界自适应与减少动态效果偏好），并自动暂存/恢复元素及同文本父按钮/链接上的原生 `title`，避免延迟与双重弹窗。
+     - **单图标操作按钮统一 Tooltip**：`OverflowTooltipHost` 同时覆盖插件范围内全部无可见文本的单图标 `<button>`（`findIconButtonTooltipTarget`，文案优先级：`data-overflow-label` > 暂存 `title` > `title` > `aria-label`），悬停与键盘聚焦时统一渲染 DSH 样式 Tooltip 并暂存原生 `title` 防双弹窗；已显式包裹 `<Tooltip>` 的按钮必须标记 `data-cluskit-overflow-managed=""` 防重复提示。
      - **Flex 按钮省略铁律**：`Button`（`inline-flex`）内承载可截断文本时，必须在按钮内再包一层 `<span>`（`display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`），避免 flex 容器对匿名文本硬切半个字，并确保 `onlyWhenClipped` 溢出检测准确。
      - **宿主协同与防重复边界**：与 DSH 原生 `ActivitySection` 协同——折叠态交由 DSH `HoverCard`，展开态（`data-expanded="true"` 且 `data-activity-row` 以 `task:` / `flow:` 开头）由 `OverflowTooltipHost` 补齐截断全文；已显式包裹 `<OverflowTooltip>` 的节点须标记 `data-cluskit-overflow-managed=""`（且不重复写原生 `title`），输入框/文本域/下拉框、已挂 `aria-describedby` 的锚点及大尺寸多行 `overflow: hidden` 容器（`clientHeight > 64px` 或 `childElementCount > 4`）自动跳过防误弹。
      - **自定义全文约定**：截断节点提示全文与自身 `textContent` 不一致时，优先使用 `<OverflowTooltip label="完整文本">` 包裹或在节点上设置 `data-overflow-label="完整文本"`（取值优先级：`data-overflow-label` > 暂存 `title` > `title` > `textContent`）。
    - **S3 · 纯 UI 与外置虚线标注分离**：原型框内严禁夹杂设计备注、`※/注：`；说明统一放在外置虚线标注区。
    - **S4 · 全分支/全状态显式落地**：弹窗、下拉菜单、参数/阈值编辑态、测试项变体均须画出真实 UI 线框。
-   - **S5 · 统一表格规范（`OpsDataTable`）、单列单语义、动态首列冻结与分页**：
-     - 卡片与表格高度随内容自适应至 `max-height: 260px` 启用内部滚动，严禁固定大空白框。
+   - **S5 · 统一表格规范（`OpsDataTable`）、消息区 A2UI 卡片动态高度上限、单列单语义、动态首列冻结与分页**：
+     - **消息区 A2UI 卡片动态高度上限**：以顶栏下至 Composer 上之间的实际可视空间为基准，通过 `ResizeObserver` 监听 `[data-conversation-scroll]` 与 `[data-composer-seat]`（含 `MutationObserver` 挂载补偿与窗口 `resize`），动态维护 CSS 变量 `--cluskit-a2ui-max-height`（`max(220px, scroll.clientHeight - composer.offsetHeight - 32px)`）。消息区所有 A2UI 卡片（`section[data-action-card]:has(> [data-cluskit-surface])`、`.cluskit-a2ui-card`、`.cluskit-asset-answer-card`、`.cluskit-inline-flow-card`、`.cluskit-inline-question-card`、Skill 提案卡等）统一受此上限约束并内部纵向滚动（`overscroll-behavior-y: auto` 允许滚动链穿透；含头尾/分页栏的卡片头尾固定可见、主体区滚动，避免双层嵌套滚动条），取代固定 `260px` 硬编码；全屏弹窗与右栏台账保留各自视口高度策略。
      - **统一组件**：全部业务表格一律复用通用组件 `OpsDataTable`（`packages/plugin-ops-ui/client/ops-data-table.tsx` + `ops-data-table.css`），严禁各处手写散装 `<table>` 与重复表格样式。
-     - **单列单语义**：严禁把多个独立字段拼进同一列（禁止 `状态 / 健康`、`带内 / 带外地址`、`节点 / IP`、`SN / MAC` 等混列）；单元格默认单行不挤压（`white-space: nowrap`），长文本列通过 `maxWidth` 做省略截断并由 S2 通用 `OverflowTooltipHost` / `OverflowTooltip` 提供 Hover 全文。
+     - **单列单语义与单行优先（显式双行白名单）**：严禁把多个独立字段拼进同一列（禁止 `状态 / 健康`、`带内 / 带外地址`、`节点 / IP`、`SN / MAC` 等混列）；单元格默认一律单行不挤压（`white-space: nowrap`），空间不足时走横向滚动 + 动态首列冻结，严禁随意折成多行；多行单元格仅限两类显式白名单：① **结构化双行复合字段**（如「唯一标识」列的主标签 + 副说明 `.cluskit-discovery-tier-cell`），② **显式声明 `wrap: true` 的长文本说明列**。长文本列通过 `maxWidth` 做省略截断并由 S2 通用 `OverflowTooltipHost` / `OverflowTooltip` 提供 Hover 全文。
+     - **操作列按钮组永不折行**：表格单元格内的操作按钮组（`.cluskit-icon-bar` / `.ck-ot-actions`）统一强制 `display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap;`，避免与 `fit: true`（`width: 1%`）的 min-content 宽度计算冲突导致多个按钮被挤压成竖排。
      - **自适应横向滚动与动态首列冻结**：表格采用 `width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0;`。通过 `ResizeObserver` + `scroll` 监听动态判断实际横向溢出（`scrollWidth > clientWidth`）：仅在超宽时激活首列冻结（`data-sticky-first="true"`）并允许其余列左右滚动，横向滚动后显示右侧阴影（`data-scrolled-x="true"`）；容器够宽时不冻结、不显示多余竖线或阴影。
      - **统一分页**：默认内置 `TablePagination`（默认每页 `10` 条），总行数 `<= pageSize` 时自动隐藏分页条；严禁使用 `.slice(0, 10)` 等硬截断丢数据。
      - **合规约束**：滚动与尺寸监听统一通过 `ref` + `useEffect` 命令式绑定，不在原生 HTML 元素上挂 JSX DOM 事件，所有交互控件统一复用 DSH 原生组件。
@@ -108,7 +110,7 @@
 | **`28`** | [28-architecture-context-and-sensing-flow.svg](28-architecture-context-and-sensing-flow.svg) | `1360 × 1184` | 原 `07`：系统架构与双源感知数据流全景 |
 | **`29`** | [29-v2-plain-language-copy-and-ia-spec.svg](29-v2-plain-language-copy-and-ia-spec.svg) | `1480 × 1184` | 原 `22`：V2 信息架构总览与人话文案词典 |
 
-### I. v0.0.8 Patch 3 增量设计（`30–33`）
+### I. v0.0.8 Patch 3 增量设计（`30–34`）
 
 | 编号 | 原型文件 | 尺寸 | 来源 / 说明 |
 | :--- | :--- | :---: | :--- |
@@ -116,6 +118,7 @@
 | **`31`** | [31-settings-dual-mode-scheduled-tasks.svg](31-settings-dual-mode-scheduled-tasks.svg) | `1520 × 1540` | **`V2 补丁 3`**：双模统一定时任务（`MCP 与能力开放` 下五 Tab 规范 + 模式 A/B 双模 + 统一触发周期组件/五格 Cron + S4 展开 10 个下拉与日历快捷态） |
 | **`32`** | [32-credential-vault-and-ledger-hierarchy.svg](32-credential-vault-and-ledger-hierarchy.svg) | `1520 × 1400` | **`V2 补丁 3`**：本地隐藏目录 AES-256-GCM 加密凭据库、编辑弹窗（含可选免密引导）、四级继承树、台账两独立认证列 + S4 展开 3 个下拉 |
 | **`33`** | [33-runtime-auth-card-and-secret-injection-flow.svg](33-runtime-auth-card-and-secret-injection-flow.svg) | `1520 × 1340` | **`V2 补丁 3`**：运行时认证补录 A2UI 卡（`waiting_auth` + `auth_failed` 熔断两态）、Secret Bypass 旁路注入时序 + S4 展开 2 个下拉 |
+| **`34`** | [34-trajectory-empty-states.svg](34-trajectory-empty-states.svg) | `1440 × 840` | 全局轨迹空态（场景 A：首次/全局无记录与「前往对话」引导；场景 B：筛选/搜索无匹配与一键重置/显示用量流水；0 条隐藏「已到最早」及底部统计栏） |
 
 ---
 
@@ -192,3 +195,4 @@
 | `TMP-04C`（替代 `17`） | `27-settings-backup-import-export.svg` | G. 设置中心 |
 | `07` | `28-architecture-context-and-sensing-flow.svg` | H. 架构与规范 |
 | `22` | `29-v2-plain-language-copy-and-ia-spec.svg` | H. 架构与规范 |
+| 新增 | `35-async-background-task-monitor.svg` | C. 通用后台异步作业实时输出与异常收敛 |

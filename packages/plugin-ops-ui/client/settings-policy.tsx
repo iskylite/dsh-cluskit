@@ -37,10 +37,10 @@ const reuseOptions=(current:number)=>{
 }
 const runtimeErrorText=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
- if(code.includes('conflict'))return '并发槽位设置已被其他窗口修改，请刷新后重试。'
- if(code.includes('quarantine'))return '处于恢复隔离期，并发槽位暂不可更改。'
- if(code.includes('assistant'))return '尚未初始化运维助手，请先初始化后再调整并发槽位。'
- return '并发槽位设置未收到确认，当前草稿已保留。'
+ if(code.includes('conflict'))return '最大并发数设置已被其他窗口修改，请刷新后重试。'
+ if(code.includes('quarantine'))return '处于恢复隔离期，最大并发数暂不可更改。'
+ if(code.includes('assistant'))return '尚未初始化运维助手，请先初始化后再调整最大并发数。'
+ return '最大并发数设置未收到确认，当前草稿已保留。'
 }
 const runtimeChanged=(a:RuntimeSettings|null,b:RuntimeSettings|null)=>!!a&&!!b&&(a.modelSlots!==b.modelSlots||a.maxResident!==b.maxResident||a.maxCalls!==b.maxCalls||a.maxTokens!==b.maxTokens||a.workerSessionReuseSec!==b.workerSessionReuseSec)
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
@@ -173,11 +173,11 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
       const configured=await call<RuntimeSettings>('cluskit.ui/configureRuntime',{sessionId,expectedRevision:runtime.revision,requestKey:crypto.randomUUID(),modelSlots:runtimeDraft.modelSlots,maxResident:runtimeDraft.maxResident,maxCalls:runtimeDraft.maxCalls,maxTokens:runtimeDraft.maxTokens,workerSessionReuseSec:runtimeDraft.workerSessionReuseSec},c.signal)
       if(c.signal.aborted)return
       setRuntime(configured);setRuntimeDraft(configured);savedRuntime=true
-      setRuntimeNote('并发槽位已保存，仅对新任务或旧任务下一推理回合生效。')
+      setRuntimeNote('最大并发数已保存，仅对新任务或旧任务下一推理回合生效。')
      }catch(e){if(!c.signal.aborted)setRuntimeError(runtimeErrorText(e))}
     }
     if(!c.signal.aborted){
-     setNote(savedRuntime?'策略与并发槽位已保存。':'策略已保存。')
+     setNote(savedRuntime?'策略与最大并发数已保存。':'策略已保存。')
      onSaved?.()
     }
    }
@@ -315,7 +315,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
      options={[{value:'alert_only',label:'仅告警提醒'},{value:'alert_and_abort',label:'告警并中止'}]}
      onChange={v=>update({...draft,watchdogAction:v as 'alert_only'|'alert_and_abort'})}/>
    </div>
-   <p className="ckp-hint">长耗时远端作业（如压测/升级）仅盯控制面心跳不误判；所有判定写入原生「轨迹」可追溯</p>
+   <p className="ckp-hint">长耗时远端作业（如压测/升级）按心跳保活不误判超时；所有判定写入「轨迹」可追溯</p>
   </article>
 
   {/* Card 5: AI Worker Failure Analyst Agent (red highlight) */}
@@ -341,19 +341,19 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   </article>
 
   {/* Concurrency & Session Reuse Card */}
-  <article className="ckp-card ckp-card-concurrency" aria-label="并发槽位与会话复用">
+  <article className="ckp-card ckp-card-concurrency" aria-label="并发与会话复用">
    <header className="ckp-concurrency-head">
-    <h3>并发槽位与会话复用（已解除 Worker 步数 / 超时 / Token 硬上限）</h3>
+    <h3>并发与会话复用（已解除 Worker 步数 / 超时 / Token 硬上限）</h3>
     {runtimeDirty&&<Tag tone="warning">有未保存更改</Tag>}
    </header>
    <div className="ckp-concurrency-body">
     {!sessionId?<div className="cluskit-policy-notice" role="status">
-     <p>尚未初始化运维助手，初始化后可读取并保存调度器并发槽位。</p>
+     <p>尚未初始化运维助手，初始化后可读取并保存调度器最大并发数。</p>
      <div className="cluskit-policy-actions"><Button size="sm" variant="outline" disabled={runtimeBusy} onClick={()=>void initAssistant()}>{runtimeBusy?'正在初始化…':'初始化运维助手'}</Button></div>
     </div>:!runtimeDraft?<p role={runtimeError?'alert':'status'}>{runtimeError||'正在读取调度器并发设置…'}</p>:<>
      <div className="ckp-concurrency-row">
-      <span>最大并行 Worker 槽位（TaskFlow 并行度）</span>
-      <DshSelect className="ckp-select-slot" label="最大并行 Worker 槽位" value={String(runtimeDraft.modelSlots)} disabled={runtimeLocked}
+      <span>最大并行 Worker 数（TaskFlow 并行度）</span>
+      <DshSelect className="ckp-select-slot" label="最大并行 Worker 数" value={String(runtimeDraft.modelSlots)} disabled={runtimeLocked}
        options={slotOptions([1,2,4,6,8,12,16,24,32,48,64,96,128],runtimeDraft.modelSlots,'个并发槽')}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,modelSlots:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
@@ -364,13 +364,13 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxResident:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
      <div className="ckp-concurrency-row">
-      <span>同任务 Worker 会话复用时限（答复/追问/恢复复用 · 不占槽位）</span>
+      <span>同任务 Worker 会话保留时长（答复/追问/恢复复用 · 不占并发）</span>
       <DshSelect className="ckp-select-slot" label="同任务 Worker 会话复用时限" value={String(runtimeDraft.workerSessionReuseSec??1800)} disabled={runtimeLocked}
        options={reuseOptions(runtimeDraft.workerSessionReuseSec??1800)}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,workerSessionReuseSec:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
     </>}
-    <div className="ckp-green-banner" role="note"><IconCheckOutlineRegular size={13} aria-hidden/><span>并发默认等于宿主机 CPU 核心数；同任务续跑会话默认保留 30 分钟按需 resume（释放内存、不占并发槽位）；异常卡死/循环交由 Watchdog 处置</span></div>
+    <div className="ckp-green-banner" role="note"><IconCheckOutlineRegular size={13} aria-hidden/><span>并发默认等于宿主机 CPU 核心数；同任务续跑会话默认保留 30 分钟按需恢复（释放内存、不占并发）；异常卡死/循环交由 Watchdog 处置</span></div>
     {runtimeError&&<p role="alert">{runtimeError}</p>}
     {runtimeNote&&<p role="status">{runtimeNote}</p>}
    </div>

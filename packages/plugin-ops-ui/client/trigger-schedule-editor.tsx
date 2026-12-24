@@ -1,4 +1,5 @@
-import {Input,SegmentedTabs} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Input,SegmentedTabs} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
 import {
  calendarToCron,formatTriggerPreview,IANA_TIMEZONE_PRESETS,joinCronFields,splitCronFields,validateTriggerSpec,
  type CalendarFrequency,type CronFields,type IntervalUnit,type MisfirePolicy,type TriggerSpec,
@@ -54,21 +55,21 @@ export function TriggerScheduleEditor({executionMode,value,onChange}:TriggerSche
   {value.kind==='interval'&&<div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12}}>
    <span>每</span>
    <Input type="number" min={1} style={{width:80}} value={String(value.every)} onChange={e=>onChange({...value,every:Math.max(1,Number(e.target.value)||1)})}/>
-   <select value={value.unit} onChange={e=>onChange({...value,unit:e.target.value as IntervalUnit})} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-    {executionMode==='deterministic'&&<option value="seconds">秒（下限 30s）</option>}
-    <option value="minutes">分钟{executionMode==='ai'?'（建议 ≥ 5m）':''}</option>
-    <option value="hours">小时</option>
-    <option value="days">天</option>
-   </select>
+   <DshSelect label="间隔单位" value={value.unit} onChange={v=>onChange({...value,unit:v as IntervalUnit})} options={[
+    ...(executionMode==='deterministic'?[{value:'seconds' as const,label:'秒（下限 30s）'}]:[]),
+    {value:'minutes',label:`分钟${executionMode==='ai'?'（建议 ≥ 5m）':''}`},
+    {value:'hours',label:'小时'},
+    {value:'days',label:'天'},
+   ]}/>
   </div>}
 
   {value.kind==='calendar'&&<div style={{display:'flex',flexDirection:'column',gap:8,fontSize:12}}>
    <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
-    <select value={value.frequency} onChange={e=>onChange({...value,frequency:e.target.value as CalendarFrequency})} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-     <option value="daily">每天</option>
-     <option value="weekly">每周</option>
-     <option value="monthly">每月</option>
-    </select>
+    <DshSelect label="日历频率" value={value.frequency} onChange={v=>onChange({...value,frequency:v as CalendarFrequency})} options={[
+     {value:'daily',label:'每天'},
+     {value:'weekly',label:'每周'},
+     {value:'monthly',label:'每月'},
+    ]}/>
     <Input type="time" style={{width:110}} value={value.time} onChange={e=>onChange({...value,time:e.target.value})}/>
     {value.frequency==='monthly'&&<label style={{display:'flex',alignItems:'center',gap:4}}>
      <span>第</span>
@@ -79,13 +80,11 @@ export function TriggerScheduleEditor({executionMode,value,onChange}:TriggerSche
    {value.frequency==='weekly'&&<div style={{display:'flex',gap:4,flexWrap:'wrap'}}>
     {WEEKDAYS.map(d=>{
      const active=(value.weekdays??[1]).includes(d.v)
-     return <button key={d.v} type="button" onClick={()=>{
+     return <Button key={d.v} type="button" size="sm" variant={active?'primary':'outline'} onClick={()=>{
       const cur=value.weekdays??[1]
       const next=active?cur.filter(x=>x!==d.v):[...cur,d.v]
       onChange({...value,weekdays:next.length?next:[d.v]})
-     }} style={{padding:'2px 8px',borderRadius:6,fontSize:12,cursor:'pointer',border:'1px solid var(--dsh-border,#d1d5db)',background:active?'#2563eb':'transparent',color:active?'#fff':'inherit'}}>
-      {d.l}
-     </button>
+     }}>{d.l}</Button>
     })}
    </div>}
    <div style={{fontSize:11,color:'var(--dsh-text-muted,#6b7280)'}}>等价 Cron：<code>{calendarToCron(value)}</code></div>
@@ -107,16 +106,14 @@ export function TriggerScheduleEditor({executionMode,value,onChange}:TriggerSche
   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,fontSize:12}}>
    <label style={{display:'flex',flexDirection:'column',gap:2}}>
     <span>IANA 时区</span>
-    <select value={value.timezone} onChange={e=>onChange({...value,timezone:e.target.value})} style={{height:30,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-     {IANA_TIMEZONE_PRESETS.map(tz=><option key={tz} value={tz}>{tz}</option>)}
-    </select>
+    <DshSelect label="IANA 时区" value={value.timezone} onChange={v=>onChange({...value,timezone:v})} options={IANA_TIMEZONE_PRESETS.map(tz=>({value:tz,label:tz}))}/>
    </label>
    <label style={{display:'flex',flexDirection:'column',gap:2}}>
     <span>错失策略</span>
-    <select value={value.misfire} onChange={e=>onChange({...value,misfire:e.target.value as MisfirePolicy})} style={{height:30,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-     <option value="skip">跳过（skip，默认防堆积）</option>
-     <option value="catch_up_once">仅补跑一次（catch_up_once）</option>
-    </select>
+    <DshSelect label="错失策略" value={value.misfire} onChange={v=>onChange({...value,misfire:v as MisfirePolicy})} options={[
+     {value:'skip',label:'跳过（skip，默认防堆积）'},
+     {value:'catch_up_once',label:'仅补跑一次（catch_up_once）'},
+    ]}/>
    </label>
   </div>
 

@@ -298,7 +298,7 @@ export function AdaptiveA2uiTable({
   scrollClassName="cluskit-a2ui-table-scroll"
   tableClassName={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}
   freezeFirstColumn="auto"
-  maxHeight={full?'min(58vh, 520px)':260}
+  maxHeight={full?'min(58vh, 520px)':undefined}
   paginationMode={full?'client':'controlled'}
   page={full?undefined:safePage}
   totalItems={rows.length}
@@ -328,7 +328,6 @@ export function AdaptiveA2uiTable({
    scrollClassName="cluskit-a2ui-table-scroll"
    tableClassName={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}
    freezeFirstColumn="auto"
-   maxHeight={260}
    paginationMode="controlled"
    page={safePage}
    totalItems={rows.length}

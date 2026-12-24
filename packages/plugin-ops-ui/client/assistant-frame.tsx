@@ -75,8 +75,18 @@ function useActivityLocate({sessionId,selectView}:Pick<ConversationSessionHeader
    })
    selectView(activityView)
   }
+  const openChat=(event:Event)=>{
+   if(!(event instanceof CustomEvent))return
+   const detail=event.detail as {sessionId?:unknown}|undefined
+   if(!detail||detail.sessionId!==sessionId)return
+   selectView('chat')
+  }
   window.addEventListener('cluskit-ui:trajectory-locate',locate)
-  return ()=>window.removeEventListener('cluskit-ui:trajectory-locate',locate)
+  window.addEventListener('cluskit-ui:open-chat',openChat)
+  return ()=>{
+   window.removeEventListener('cluskit-ui:trajectory-locate',locate)
+   window.removeEventListener('cluskit-ui:open-chat',openChat)
+  }
  },[sessionId,selectView])
  return {}
 }

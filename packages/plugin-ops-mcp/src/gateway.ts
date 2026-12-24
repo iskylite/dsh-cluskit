@@ -10,6 +10,9 @@ import { mcpPlan,renderPlanArgs,type McpPlan,type PlanPurpose,type PlanJson,type
 import {discoveryArgs,discoveryTools,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
 import {CredentialVault} from './credential-vault.ts'
 import {injectSecretsForWire,notifyAuthFailureIfMatched} from './secret-bypass.ts'
+import {McpJobTracker,type BackgroundJob,type DeclareJob} from './async-jobs.ts'
+import {MCP_JOB_TRACKER_SESSION,listAsyncContractsIn,normalizeContract as normalizeAsyncContract,saveAsyncContractIn,type AsyncContractState} from '@cluskit/plugin-ops-store'
+import {stageLocalFile,type SftpStageAdapter,type StageLocalFileMeta,type StageLocalFileResult,type StageProgressFrame} from './staging.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
 export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>&Pick<OpsStore,'actionAuthority'>
@@ -37,7 +40,7 @@ export interface SemanticReview extends ToolRef {sessionId:string;expectedBindin
 export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:McpToolMode;domainTag?:McpDomain;sharedBase?:boolean;summaryZh?:string}
 export interface ConfirmationPrompt {risk:McpRisk; connectionName:string; toolName:string; endpoint:string; argumentsJson:string; phase:1|2}
 export type ConfirmCall=(prompt:Readonly<ConfirmationPrompt>,signal:AbortSignal)=>Promise<boolean>
-export interface Receipt{callId:string;preview:string;truncated:boolean}
+export interface Receipt{callId:string;preview:string;truncated:boolean;backgroundJob?:BackgroundJob}
 type CatalogTool=Awaited<ReturnType<Client['listTools']>>['tools'][number]
 type OriginalLogSelector={id:string;generation:string;sequence:number;benchmark:string;item:number;step:number;nodes:string[];group?:number;pair?:string[];deviceIndex?:string}
 interface Pool {progress:CheckProgress;identity?:{name:string;version:string};revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean;adapterTemplates?:string[];adapterTemplatesProbed?:boolean}
@@ -47,6 +50,22 @@ const rowRisk=(name:string,row:{read_only_hint?:unknown;destructive_hint?:unknow
  riskTier({toolName:name,readOnlyHint:row.read_only_hint===1,destructiveHint:row.destructive_hint===1})
 const hasDisplayControl=(text:string)=>/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)
 const error=(e:unknown)=>e instanceof Error?e.message:String(e)
+function extractMcpErrorText(scrubbed:unknown):string|undefined{
+ if(!object(scrubbed))return undefined
+ let raw=''
+ if(Array.isArray(scrubbed.content)){
+  raw=scrubbed.content
+   .filter((item):item is {type:string;text:string}=>object(item)&&item.type==='text'&&typeof item.text==='string')
+   .map(item=>item.text)
+   .join('\n')
+ }
+ if(!raw.trim()&&scrubbed.structuredContent!==undefined){
+  try{raw=JSON.stringify(scrubbed.structuredContent)}catch{raw=''}
+ }
+ const normalized=raw.replace(/\r\n?/g,'\n').replace(/\n{3,}/g,'\n\n').trim()
+ if(!normalized)return undefined
+ return cap(normalized,512).text
+}
 function diagnostic(e:unknown,values:Record<string,string>){
  const safe=(text:string)=>cap(String(scrub(text,values))
    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[REDACTED]')
@@ -339,12 +358,65 @@ export class Gateway {
  private stopped=false
  private gcTimer:ReturnType<typeof setInterval>|undefined
  readonly credentialVault:CredentialVault
+ /** V2 Patch 3 §7.3: runtime-owned asynchronous MCP jobs. */
+ readonly jobs:McpJobTracker
  constructor(private db:Store,private home:string){
    this.credentialVault=new CredentialVault(db,home)
    this.backfillLegacyCluskit2()
    this.runReceiptGc()
    this.gcTimer=setInterval(()=>this.runReceiptGc(),6*60*60*1000)
    this.gcTimer.unref()
+   this.jobs=new McpJobTracker(db,{timeoutMs:MCP_BUSINESS_TIMEOUT_MS,
+     poll:async(connectionId,toolName,args,signal)=>{
+       const c=this.db.readTx(d=>d.prepare('SELECT revision,enabled FROM mcp_connections WHERE id=?').get(connectionId))??fail('unknown_connection')
+       if(c.enabled!==1)fail('connection_disabled')
+       const r=this.db.readTx(d=>d.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connectionId,toolName))??fail('unknown_tool')
+       let captured:unknown
+       const receipt=await this.execute(MCP_JOB_TRACKER_SESSION,{connectionId,revision:Number(c.revision),toolName,digest:String(r.definition_digest)},undefined,args,true,signal,undefined,undefined,undefined,false,v=>{captured=v})
+       return {callId:receipt.callId,value:captured}
+     },
+     nativeGet:async(connectionId,taskId,signal)=>{
+       const c=this.db.readTx(d=>d.prepare('SELECT revision,enabled FROM mcp_connections WHERE id=?').get(connectionId))??fail('unknown_connection')
+       if(c.enabled!==1)fail('connection_disabled')
+       const wire=this.client({connectionId,revision:Number(c.revision)},signal)
+       const client=await bounded(wire.client,wire.signal)
+       const request=client.request as unknown as (req:unknown,opts:unknown)=>Promise<unknown>
+       return scrub(await bounded(request.call(client,{method:'tasks/get',params:{taskId}},{signal:wire.signal,timeout:MCP_CONTROL_TIMEOUT_MS}),wire.signal),wire.values)
+     }})
+   this.jobs.start()
+ }
+ /** Deny in-turn blocking/repeated queries of a job already taken over by the runtime. */
+ jobGuard(sessionId:string,q:ToolRef,args:unknown){return this.jobs.guard(sessionId,q.connectionId,args)}
+ /** L2: Worker-declared async job; the runtime verifies the receipt and poll tool. */
+ declareJob(sessionId:string,q:DeclareJob){
+   return this.jobs.declare(sessionId,q,callId=>{
+     try{
+       const r=this.readReceipt(callId,{limit:MCP_RECEIPT_READ_MAX_LIMIT})
+       let value:unknown;try{value=JSON.parse(r.content)}catch{value=r.content}
+       return {value,text:r.content}
+     }catch{
+       const row=this.db.readTx(d=>d.prepare('SELECT preview_text FROM mcp_connection_calls WHERE call_id=?').get(callId))
+       if(!row||typeof row.preview_text!=='string')return undefined
+       let value:unknown;try{value=JSON.parse(row.preview_text)}catch{value=row.preview_text}
+       return {value,text:row.preview_text}
+     }
+   })
+ }
+ listAsyncContracts(q:ConnectionRef){this.conn(q.connectionId,q.revision);return this.db.readTx(d=>listAsyncContractsIn(d,q.connectionId))}
+ saveAsyncContract(q:ToolRef&{state:AsyncContractState;contract?:unknown}){
+   this.conn(q.connectionId,q.revision);const r=this.row(q)
+   if(r.definition_digest!==q.digest)fail('schema_drift_revoked')
+   const contract=q.contract===undefined||q.contract===null?null:normalizeAsyncContract(q.contract)
+   return this.db.writeTx(d=>{
+     const existing=d.prepare('SELECT contract_json FROM mcp_tool_async_contracts WHERE connection_id=? AND tool_name=?').get(q.connectionId,q.toolName)
+     const kept=contract??(existing&&typeof existing.contract_json==='string'?normalizeAsyncContract(JSON.parse(existing.contract_json)):null)
+     if(kept){
+       const poll=d.prepare('SELECT read_only_hint,destructive_hint FROM mcp_connection_tools WHERE connection_id=? AND tool_name=? AND schema_error IS NULL').get(q.connectionId,kept.poll.tool)
+       if(!poll||rowRisk(kept.poll.tool,poll)!=='read')fail('mcp_job_poll_tool_not_read_only')
+     }
+     saveAsyncContractIn(d,{connectionId:q.connectionId,toolName:q.toolName,digest:q.digest,contract:kept,source:'manual',state:q.state},Date.now())
+     return {saved:true}
+   })
  }
  runReceiptGc(){
    try{return gcArchivedReceipts(this.db,this.home)}catch{return undefined}
@@ -397,7 +469,25 @@ export class Gateway {
    this.drops.set(id,task)
    return task
  }
- async close(){this.stopped=true;clearInterval(this.gcTimer);this.gcTimer=undefined;this.observers.clear();await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id)),...this.drops.values()])}
+ async close(){this.stopped=true;clearInterval(this.gcTimer);this.jobs.stop();this.gcTimer=undefined;this.observers.clear();await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id)),...this.drops.values()])}
+  /** Drop all pooled transports and in-memory ephemeral secrets (e.g. after online DB restore). */
+  async resetRuntimePools(reason='restore_invalidated'){await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id,undefined,reason)),...this.drops.values()]);this.credentialVault.clearOnceSecrets()}
+  /** Stage a local file onto a remote MCP connection via staging.ts (SSH SFTP + jump host + SHA256). */
+  async stageArtifact(input:{connectionId:string;localFilePath:string;meta:StageLocalFileMeta;signal?:AbortSignal;onProgress?:(frame:StageProgressFrame)=>void;adapterOverride?:SftpStageAdapter}):Promise<StageLocalFileResult>{
+    this.usable()
+    const c=this.db.readTx(d=>d.prepare('SELECT id,revision,enabled FROM mcp_connections WHERE id=?').get(input.connectionId))??fail('unknown_connection')
+    if(c.enabled!==1)fail('connection_disabled')
+    const {cfg,values}=this.values({connectionId:input.connectionId,revision:Number(c.revision)})
+    return stageLocalFile({config:cfg,secrets:values,localFilePath:input.localFilePath,meta:input.meta,...(input.signal?{signal:input.signal}:{}),...(input.onProgress?{onProgress:input.onProgress}:{}),...(input.adapterOverride?{adapterOverride:input.adapterOverride}:{})})
+  }
+  /** Execute a scheduled Mode B tool call through the gateway with secret injection and receipt archiving. */
+  async invokeScheduledTool(connectionId:string,toolName:string,args:Record<string,unknown>,signal?:AbortSignal,opts:{allowWrite?:boolean}={}){
+    this.usable()
+    const c=this.db.readTx(d=>d.prepare('SELECT id,revision,enabled,handshake_state FROM mcp_connections WHERE id=?').get(connectionId))??fail('unknown_connection')
+    if(c.enabled!==1||c.handshake_state!=='healthy')fail('connection_requires_sync')
+    const r=this.db.readTx(d=>d.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connectionId,toolName))??fail('unknown_tool')
+    return this.execute('schedule',{connectionId,revision:Number(c.revision),toolName,digest:String(r.definition_digest)},undefined,args,true,signal,undefined,undefined,undefined,opts.allowWrite===true)
+  }
  private valuesIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],q:ConnectionRef){
    const c=d.prepare('SELECT * FROM mcp_connections WHERE id=? AND revision=?').get(q.connectionId,q.revision)??fail('revision_conflict')
    const cfg=previewConfig(JSON.parse(String(c.config_json))).config,stored=unseal(this.home,q.connectionId,c.secrets_ciphertext)
@@ -1814,14 +1904,15 @@ export class Gateway {
        aiSummaryZh:r.ai_summary_zh===null||r.ai_summary_zh===undefined?null:String(r.ai_summary_zh),sharedBase:r.shared_base===1}
    }).filter(tool=>tool!==null))
  }
- private guard(q:ToolRef,id:string,epoch:number,manual:boolean,semanticKey?:string){
+ private guard(q:ToolRef,id:string,epoch:number,manual:boolean,semanticKey?:string,scheduledWrite=false){
    this.usable()
    const c=this.conn(q.connectionId,q.revision),r=this.row(q)
    const risk=this.db.readTx(d=>this.reviewedRiskIn(d,q,rowRisk(q.toolName,r)))
    if(manual){
      if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
-     if(risk!=='read')fail('read_only_hint_required')
-     if(!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
+     if(scheduledWrite){if(risk==='destructive')fail('destructive_tool_denied')}
+      else if(risk!=='read')fail('read_only_hint_required')
+     if(!scheduledWrite&&!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
      return r
    }
    const managed=this.managedSession(id),assistant=!managed&&this.assistant(id)
@@ -1936,7 +2027,7 @@ export class Gateway {
    return {...receipt,address:pin.target.address}
   }
  }
- private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall,domains?:(client?:Client)=>void):Promise<Receipt>{
+ private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall,domains?:(client?:Client)=>void,scheduledWrite=false,onValue?:(value:unknown)=>void):Promise<Receipt>{
    const start=Date.now(),callId=randomUUID()
    let signal=external??new AbortController().signal
    const c=this.conn(q.connectionId),connectionName=String(c.display_name??c.name)
@@ -1948,7 +2039,7 @@ export class Gateway {
    const precise=(e:unknown)=>connected&&!signal.aborted&&isRetryableTransportFailure(e)?lastTransportFailure(connected)??e:e
    try{
      epoch??=Number(this.row(q).authorization_epoch)
-     const r=this.guard(q,id,epoch,manual,semanticKey)
+     const r=this.guard(q,id,epoch,manual,semanticKey,scheduledWrite)
      if(publicName!==currentName)fail('tool_not_authorized')
      const connection=this.values(q)
      values=connection.values
@@ -1970,7 +2061,7 @@ export class Gateway {
       }
      signal=external?AbortSignal.any([external,signal]):signal
      const prepare=async()=>{
-       live(signal);assertGeneration();this.guard(q,id,epoch!,manual,semanticKey)
+       live(signal);assertGeneration();this.guard(q,id,epoch!,manual,semanticKey,scheduledWrite)
        domains?.()
        const wire=this.client(q,signal);attempted=wire.pool;connected=undefined;values=wire.values
        const client=await bounded(wire.client,wire.signal);connected=client
@@ -2014,7 +2105,7 @@ export class Gateway {
      }
      awaitingReply=false
      if(wire.pool.catalogVersion!==version)await this.checkedCatalog(q,client,wire.signal,values,q.toolName)
-     this.guard(q,id,epoch,manual,semanticKey)
+     this.guard(q,id,epoch,manual,semanticKey,scheduledWrite)
      if(domains){
        domains(client)
        // Legacy MCP responses omit serverInfo. A supplied identity must agree
@@ -2022,12 +2113,13 @@ export class Gateway {
        const server=client.getServerVersion(),meta=object(result._meta)?result._meta['io.modelcontextprotocol/serverInfo']:undefined
        if(meta!==undefined&&(!object(meta)||meta.name!==server?.name||meta.version!==server?.version))fail('assistant_domains_identity')
      }
-     if(result.isError===true){classification='error';value=scrub(result,values);fail('MCP_TOOL_ERROR')}
+     if(result.isError===true){classification='error';value=scrub(result,values);const remoteMsg=extractMcpErrorText(value);fail(remoteMsg?'MCP_TOOL_ERROR: '+remoteMsg:'MCP_TOOL_ERROR')}
      if(latest.output_schema_json&&(result.structuredContent===undefined||!compile(JSON.parse(String(latest.output_schema_json)))(result.structuredContent))){classification='error';fail('MCP_INVALID_RESULT')}
      value=scrub(result,values);classification='ok'
    }catch(e){
      const specific=precise(e),info=diagnostic(specific,values)
      if(specific instanceof Error&&specific.message.startsWith('MCP_INVALID_ARGUMENTS: ')){info.code='MCP_INVALID_ARGUMENTS';info.detail=specific.message.slice('MCP_INVALID_ARGUMENTS: '.length)}
+     if(specific instanceof Error&&specific.message.startsWith('MCP_TOOL_ERROR: ')){info.code='MCP_TOOL_ERROR';info.detail=specific.message.slice('MCP_TOOL_ERROR: '.length)}
      unknown=awaitingReply&&!(e instanceof ProtocolError)
      classification=unknown?'timeout':awaitingReply||isRetryableTransportFailure(e)?'error':classification
      failed=unknown?'outcome_unknown':info.code
@@ -2054,6 +2146,9 @@ export class Gateway {
    if(claimed)this.db.writeTx(d=>d.prepare('UPDATE mcp_connection_calls SET preview_text=?,archive_rel_path=?,truncated=?,status=?,duration_ms=?,outcome_unknown=?,error_code=?,error_detail=? WHERE call_id=?').run(preview.text,path,Number(preview.truncated),classification,Date.now()-start,Number(unknown),failed,detail,callId))
    else this.db.writeTx(d=>d.prepare('INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,preview_text,archive_rel_path,truncated,status,duration_ms,created_at,outcome_unknown,error_code,error_detail,connection_name,public_name,native_call_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(callId,q.connectionId,Number.isSafeInteger(q.revision)?q.revision:Number(c.revision),q.toolName,id,JSON.stringify(safeArgs),preview.text,path,Number(preview.truncated),classification,Date.now()-start,start,Number(unknown),failed,detail,connectionName,publicName,nativeCallId??null))
    if(failed)throw Object.assign(new Error(detail!),{code:failed,callId})
-   return {callId,preview:preview.text,truncated:preview.truncated}
+   onValue?.(value)
+   // V2 Patch 3 §7.3: a direct Worker call that started a remote job is taken over by the runtime.
+   const backgroundJob=!manual&&!domains?this.jobs.detect(id,q,args,value,callId):undefined
+   return {callId,preview:preview.text,truncated:preview.truncated,...(backgroundJob?{backgroundJob}:{})}
  }
 }

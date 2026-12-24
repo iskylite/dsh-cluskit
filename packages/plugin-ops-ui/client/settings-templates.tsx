@@ -394,7 +394,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
          </li>)}</ul>}
          {!runcCatalog.length&&!runcMessage&&!runcLoading&&<p className="cluskit-tpl-empty">正在读取 runc_case_list 目录…</p>}
         </div>}
-        <p>派发前自动支持 runc_exec(dry_run=true) 核验镜像与模型路径；执行期接入异步 task_status 对账与 runc_logs 实时流。</p>
+        <p>执行前自动支持 runc_exec(dry_run=true) 核验镜像与模型路径；执行期接入 task_status 异步进度查询与 runc_logs 实时流。</p>
        </div>
       </div>
      </>}

@@ -115,7 +115,20 @@ export interface DockDeliveryProjection {
  artifacts:Array<{id:string;name:string;path:string;size?:string}>
  toolCalls:Array<{id:string;tool:string;target:string;status:'ok'|'error';duration:string}>
 }
-export interface DockOverview {discoveryDraft?:DockDiscoveryDraft;userPrompt?:string;dispatchedPrompt?:string;discoveryCandidates?:DockDiscoveryCandidate[];configItems?:DockConfigItem[];benchData?:DockBenchProjection;incidentGraph?:DockIncidentGraph;deliveryData?:DockDeliveryProjection;task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
+export interface ExternalJobSnapshot {
+ waitId:string
+ sourceKind:'discovery_lease'|'ops_operation'|'mcp_job'
+ remoteJobId:string|null
+ providerName:string
+ state:'running'|'completed'|'failed'|'unknown'
+ reason:string|null
+ startedAt:number
+ updatedAt:number
+ pollCount?:number
+ progress?:{done:number;total:number;succeeded?:number;failed?:number}
+ recentLines:Array<{at:number;level:'ok'|'info'|'warn'|'error';text:string}>
+}
+export interface DockOverview {discoveryDraft?:DockDiscoveryDraft;userPrompt?:string;dispatchedPrompt?:string;discoveryCandidates?:DockDiscoveryCandidate[];configItems?:DockConfigItem[];benchData?:DockBenchProjection;incidentGraph?:DockIncidentGraph;deliveryData?:DockDeliveryProjection;externalJobs?:ExternalJobSnapshot[];task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
 export type ReceiptPreviewRef={acceptanceId:string;bindingRevision:number;generation:number;sha256:string}&(
  {kind:'artifact';publicationId:string;artifactId:string}|{kind:'report';reportId:string;runId:string})
 export interface DockReceipt {reconcileRef?:import('@cluskit/plugin-rsi-eval').PublicationCheck;previewRef?:ReceiptPreviewRef;id:string;kind:'external_review'|'effect'|'acceptance'|'publication'|'measurement'|'physical_hold';label:string;status:string;at:number;sha256?:string;path?:string;objectRef?:string;operationId?:string}

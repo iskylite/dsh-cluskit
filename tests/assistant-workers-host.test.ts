@@ -40,7 +40,7 @@ async function fixture(split=false,existingHome?:string,withRouter=false,report?
  const {registerRouter:_router,...workerManifest}=manifest
  ctx.provide('rsiEval',{manifest:withRouter?manifest:workerManifest})
  const sent:any[]=[],created:any[]=[],slots:number[]=[],sentAt:number[]=[]
- let mode:'question'|'ready'|'hold'|'wait'|'ack-context'|'handback'='question',holdEntered:(()=>void)|undefined,waits:{kind:'time';targetRef:string;targetVersion:number}[]=[]
+ let mode:'question'|'ready'|'hold'|'wait'|'ack-context'|'handback'|'direct-text'|'direct-text-preamble'|'direct-empty'='question',holdEntered:(()=>void)|undefined,waits:{kind:'time';targetRef:string;targetVersion:number}[]=[]
  class Adapter extends llm.LlmAdapter {
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:65536},defaultMaxTokens:4096}}
   async *stream(options:any){
@@ -52,9 +52,45 @@ async function fixture(split=false,existingHome?:string,withRouter=false,report?
     await new Promise<void>(done=>{if(options.signal.aborted)done();else options.signal.addEventListener('abort',()=>done(),{once:true})})
     options.signal.throwIfAborted()
    }
+   if(options.tools.length===0){
+    yield {type:'usage',usage:{inputTokens:10,outputTokens:0}}
+    yield {type:'finish',reason:{kind:'stop'}}
+    return
+   }
    const lastUser=options.messages.findLastIndex((m:any)=>m.role==='user'&&m.source?.kind==='user')
    const turnMessages=lastUser>=0?options.messages.slice(lastUser+1):options.messages
    const read=turnMessages.some((m:any)=>m.role==='tool'&&m.content?.some((b:any)=>b.type==='text'&&b.text.includes('nextOffset')))
+   if(read&&mode==='direct-empty'){
+    yield {type:'usage',usage:{inputTokens:100,outputTokens:0}}
+    yield {type:'finish',reason:{kind:'stop'}}
+    return
+   }
+   if(read&&(mode==='direct-text'||mode==='direct-text-preamble')){
+    const part1=mode==='direct-text'?'检查完成：\n\n':'最终结论：'
+    const part2=mode==='direct-text'?'| 节点 | BMC |\n|---|---|\n| p2c1 | 2.20 |':'全部节点正常，无需处理。'
+    const full=part1+part2
+    yield {type:'block-start',index:0,blockType:'text'}
+    yield {type:'text-delta',index:0,text:part1}
+    await new Promise(resolve=>setTimeout(resolve,10))
+    yield {type:'text-delta',index:0,text:part2}
+    yield {type:'block-end',index:0,block:{type:'text',text:full}}
+    yield {type:'usage',usage:{inputTokens:100,outputTokens:30}}
+    yield {type:'finish',reason:{kind:'stop'}}
+    return
+   }
+   if(!read&&mode==='direct-text-preamble'){
+    const id='worker-tool-'+sent.length
+    const preamble='PREAMBLE_BEFORE_TOOL：正在读取上下文…'
+    yield {type:'block-start',index:0,blockType:'text'}
+    yield {type:'text-delta',index:0,text:preamble}
+    yield {type:'block-end',index:0,block:{type:'text',text:preamble}}
+    yield {type:'block-start',index:1,blockType:'tool-call'}
+    yield {type:'tool-call-delta',index:1,id,name:'assistant_worker_context',argumentsDelta:'{}'}
+    yield {type:'block-end',index:1,block:{type:'tool-call',id,name:'assistant_worker_context',arguments:'{}'}}
+    yield {type:'usage',usage:{inputTokens:100,outputTokens:20}}
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+    return
+   }
    let name=read?(mode==='question'?'assistant_worker_question':'assistant_worker_report'):'assistant_worker_context'
    let args:any=read?(mode==='question'?{requestKey:'question-1',prompt:'请确认继续这个任务',options:['继续执行','暂停']}:mode==='wait'?{requestKey:'wait-1',kind:'waiting',summary:'等待两个分别到期的时点',waits}:{requestKey:'ready-1',kind:'ready',summary:'已根据本任务只读资料整理成果，请验收。'}):{}
    if(read&&(mode==='ack-context'||mode==='handback')){
@@ -116,7 +152,7 @@ it('consumes new accepted tasks in isolated real DSH Worker Sessions, waits with
   expect(h.created.every(x=>x.id!=='assistant'&&!x.header.parentSession&&!x.header.isSeeded&&x.inherited===0)).toBe(true)
   expect(new Set(h.created.map(x=>x.header.cwd)).size).toBe(3)
   expect(h.sent).toHaveLength(6)
-  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_read_subagent_result','assistant_worker_report','assistant_worker_skill','assistant_worker_spawn_subagent','assistant_worker_wait_subagent'])
+  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_read_subagent_result','assistant_worker_report','assistant_worker_skill','assistant_worker_spawn_subagent','assistant_worker_stage_artifact','assistant_worker_track_job','assistant_worker_wait_subagent'])
   const rows=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,session_id,status FROM tasks ORDER BY created_at,id').all())
   expect(rows).toHaveLength(3)
   expect(rows.every((t:any)=>t.session_id==='assistant'&&t.status==='waiting_user')).toBe(true)
@@ -740,5 +776,88 @@ it('streams concurrent per-task worker report summaries via assistantStreams and
   expect(timeline.some((c:string)=>c.includes(a.slice(0,6)))).toBe(true)
   expect(timeline.some((c:string)=>c.includes(b.slice(0,6)))).toBe(true)
   bus.close()
+ }finally{await h.close()}
+},15_000)
+
+it('adopts direct plain-text conclusion as ready report with completed turn/end and live streaming',async()=>{
+ const h=await fixture()
+ try{
+  h.setMode('direct-text')
+  const db=h.ctx.cluskitDb,bus=assistantStreams(db)
+  const taskId=h.admit(401)
+  const seen:string[]=[]
+  const stopWait=new AbortController()
+  const collector=(async()=>{
+   let cursor:string|undefined
+   while(!stopWait.signal.aborted){
+    try{
+     const page=await bus.read('assistant',cursor,stopWait.signal)
+     cursor=page.cursor
+     for(const s of page.streams){
+      if(s.streamKind==='task'&&s.taskId===taskId)seen.push(`${s.status}:${s.text}`)
+     }
+    }catch{break}
+   }
+  })()
+  await h.host.workers.whenIdle()
+  stopWait.abort()
+  await collector
+  bus.close()
+  const snap=db.runtime.snapshot('assistant',taskId)
+  expect(snap.reports).toMatchObject([{kind:'ready',summary:'检查完成：\n\n| 节点 | BMC |\n|---|---|\n| p2c1 | 2.20 |'}])
+  expect(seen.some(x=>x.startsWith('streaming:')&&x.includes('检查完成'))).toBe(true)
+  const read=await h.ctx.sessionPersistence.open(h.created[0].id,'read')
+  let events:any[]
+  try{events=(await read.read()).events}finally{await read.close()}
+  const turnEnd=events.findLast((e:any)=>e.type==='turn/end')
+  expect(turnEnd?.data?.reason).toEqual({kind:'completed'})
+  const lastAssistant=events.findLast((e:any)=>e.type==='assistant/message')
+  expect(JSON.stringify(lastAssistant?.data?.message?.content??[])).toContain('p2c1')
+  expect(events.some((e:any)=>e.type==='tool/call'&&e.data.name==='assistant_worker_report')).toBe(false)
+ }finally{await h.close()}
+},15_000)
+
+it('discards preamble text before tool calls and only adopts the tool-free final conclusion',async()=>{
+ const h=await fixture()
+ try{
+  h.setMode('direct-text-preamble')
+  const db=h.ctx.cluskitDb,bus=assistantStreams(db)
+  const taskId=h.admit(402)
+  const seen:string[]=[]
+  const stopWait=new AbortController()
+  const collector=(async()=>{
+   let cursor:string|undefined
+   while(!stopWait.signal.aborted){
+    try{
+     const page=await bus.read('assistant',cursor,stopWait.signal)
+     cursor=page.cursor
+     for(const s of page.streams){
+      if(s.streamKind==='task'&&s.taskId===taskId)seen.push(`${s.status}:${s.text}`)
+     }
+    }catch{break}
+   }
+  })()
+  await h.host.workers.whenIdle()
+  stopWait.abort()
+  await collector
+  bus.close()
+  const snap=db.runtime.snapshot('assistant',taskId)
+  expect(snap.reports).toMatchObject([{kind:'ready',summary:'最终结论：全部节点正常，无需处理。'}])
+  expect(snap.reports[0].summary).not.toContain('PREAMBLE_BEFORE_TOOL')
+  expect(seen.filter(x=>x.startsWith('settled:')).every(x=>!x.includes('PREAMBLE_BEFORE_TOOL'))).toBe(true)
+  expect(seen.some(x=>x.includes('全部节点正常'))).toBe(true)
+ }finally{await h.close()}
+},15_000)
+
+it('falls back to diagnoseWorkerFailure when a normal worker stops without report and without final text',async()=>{
+ const h=await fixture()
+ try{
+  h.setMode('direct-empty')
+  const db=h.ctx.cluskitDb
+  const taskId=h.admit(403)
+  await h.host.workers.whenIdle()
+  const snap=db.runtime.snapshot('assistant',taskId)
+  expect(snap.reports).toMatchObject([{kind:'failed'}])
+  expect(snap.reports[0].summary).toContain('未调用')
  }finally{await h.close()}
 },15_000)

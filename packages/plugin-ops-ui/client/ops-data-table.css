@@ -12,7 +12,8 @@
   max-width: 100%;
   overflow-x: auto;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
   position: relative;
 }
 
@@ -131,6 +132,15 @@
 
 .ck-ot-fit-col {
   width: 1%;
+  white-space: nowrap;
+}
+
+.ck-ot-table td .cluskit-icon-bar,
+.ck-ot-table td .ck-ot-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
 

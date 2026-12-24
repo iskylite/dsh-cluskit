@@ -15,6 +15,7 @@ export function rejectionText(code:unknown){
  if(code==='chat_title')return '助手在普通对话中多返回了标题，回复格式未通过校验。请点击重试。'
  if(code==='router_budget_exhausted'||code==='ops_physical_wire_budget_exceeded')return '路由本批调用已达上限（或历史记录受旧版 maxTokens 预留上限拦截），请求在发送前被本地中止。请重试或拆分问题。'
  if(code==='router_input_budget')return '输入与上下文超出路由模型上限，请拆分问题后重试。'
+ if(code==='router_tool_result_budget')return '路由查询返回的数据量超出单步上下文上限，请缩小查询范围（如指定节点/POD）或发起后台任务查询。'
  if(code==='router_timeout')return '路由等待模型响应超时，请稍后重试。'
  if(code==='router_truncated')return '路由模型输出达到上限被截断，请重试或精简指令。'
  if(code==='router_no_valid_proposal')return '路由模型未返回有效结构化提案，请重试或查看步骤详情中的发送诊断。'

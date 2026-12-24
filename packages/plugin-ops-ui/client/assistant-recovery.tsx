@@ -24,7 +24,7 @@ const deferredLabels={
  budget:'内容或附件超出当前模型长度上限，原文已保存。请精简或拆分后再发。',
 }
 const waitLabels={approval:'等待你确认，请查看任务详情',question:'等待你答复，请查看任务详情',
- time:'等待预定时间',dependency:'等待依赖任务',external_operation:'等待外部回执',resource:'等待资源',pending:'等待推进'}
+ time:'等待预定时间',dependency:'等待依赖任务',external_operation:'等待后台作业',resource:'等待资源',pending:'等待推进'}
 interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
 interface RecoveryStatus {
@@ -289,7 +289,7 @@ function InputStatus({inputId}:{inputId:string}){
    const accepted=await context.retryInputs(retryIds)
    if(accepted===false)setNotice('已提交重试，等待后台处理。')
   }catch{
-   setNotice(context.outstanding()?'上一笔重试尚未确认回执，请在消息处理记录中核对。':'消息状态已变化，请核对或打开消息处理记录。')
+   setNotice(context.outstanding()?'上一次重试尚未确认结果，请在消息处理记录中查看。':'消息状态已变化，请核对或打开消息处理记录。')
   }finally{setRetrying(false)}
  }
  const statusText=failed?'暂时无法打开消息记录，请稍后重试。':notice||text
@@ -355,14 +355,14 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
    const resolving=requests.outstanding?requests.outstanding==='resolve_unknown':!!attempt
    const accepted=await settleQueued(requests,()=>requests.outstanding?requests.check(live):attempt?requests.reconcile(attempt,live):requests.retry(live,items),live)
    if(accepted===undefined)return
-   if(!accepted)setFeedback('等待后台处理，请核对原回执。')
+   if(!accepted)setFeedback('等待后台处理，请刷新查看结果。')
    else{
     if(single)select(prev=>prev.filter(row=>!single.some(item=>item.inputId===row.inputId)))
     else reset()
     setFeedback(resolving?'已结束这次请求。原消息已保留，可以单独重试。':'已收到重试请求。')
     refresh()
    }
-  }catch{if(live())setFeedback(requests.outstanding?'未收到明确回执，只核对原请求，不重复发送。':'消息状态已变化或未获授权，请核对后重新打开。')}
+  }catch{if(live())setFeedback(requests.outstanding?'未收到明确结果，仅查询原请求状态，不重复发送。':'消息状态已变化或未获授权，请核对后重新打开。')}
   finally{locked.current=false;if(live())setBusy(false)}
  }
  const selectable=page?.items?.filter(row=>!row.blocked)??[]
@@ -397,12 +397,12 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
   {pageError&&<p className="cluskit-dock-warn" role="status">消息列表已变化，请重新打开详情。</p>}
   {(unresolved.length>0||requests.outstanding)&&<section className="cluskit-dock-box">
    <header>
-    <h3>{requests.outstanding?'等待回执确认':'中断请求核对'}</h3>
+    <h3>{requests.outstanding?'等待结果确认':'中断请求核对'}</h3>
     {unresolved.length>0&&<Tag tone="warning" className="cluskit-dock-tag">{unresolved.length} 次待核对</Tag>}
    </header>
    {unresolved.length>0&&<p className="cluskit-dock-warn">连接中断，无法确认是否收到回复。结束这次请求不会重新发送消息。</p>}
    <div className="cluskit-dock-actions">
-    {requests.outstanding?<Button variant="outline" size="sm" disabled={disabled} onClick={()=>void act()}>核对原回执</Button>:
+    {requests.outstanding?<Button variant="outline" size="sm" disabled={disabled} onClick={()=>void act()}>刷新结果</Button>:
      unresolved.map((attempt,index)=><Button key={attempt.attemptId} variant="outline" size="sm" disabled={disabled} onClick={()=>void act(attempt)}>结束第 {index+1} 次中断请求</Button>)}
    </div>
   </section>}

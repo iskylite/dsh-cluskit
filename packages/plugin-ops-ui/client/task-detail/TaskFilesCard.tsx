@@ -72,6 +72,6 @@ export function TaskFilesCard({items,onManageAll,onOpenItem,onCancelStage}:TaskF
      </div>}
     </div>)}
    </div>}
-  {hasLocked&&<div style={{marginTop:8,fontSize:11,color:'var(--dsh-text-muted,#6b7280)'}}>活跃任务引用的输入与产出文件已加锁，终态前禁止删除</div>}
+  {hasLocked&&<div style={{marginTop:8,fontSize:11,color:'var(--dsh-text-muted,#6b7280)'}}>活跃任务引用的输入与产出文件已锁定，任务结束前不可删除</div>}
  </section>
 }

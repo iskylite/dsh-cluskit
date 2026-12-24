@@ -355,7 +355,7 @@ export class RouterContext {
     UNION SELECT json_extract(content,'$.summaryRef.id') FROM router_snapshot_carriers WHERE epoch_id=?
    ) SELECT 1 FROM carried JOIN router_checkpoints USING(checkpoint_id) WHERE json_array_length(body_json,'$.questions')>0
     UNION ALL SELECT 1 FROM router_epoch_batches WHERE epoch_id=? AND
-     (json_array_length(content,'$.pendingQuestions')>0 OR json_array_length(content,'$.frozenBatch.pendingQuestions')>0) LIMIT 1`)
+     (json_array_length(content,'$.pendingQuestions')>0 OR json_array_length(content,'$.frozenBatch.pendingQuestions')>0 OR json_array_length(content,'$.frozenBatch.frozenBatch.pendingQuestions')>0) LIMIT 1`)
    .get(epochId,epochId,epochId)||d.prepare(`WITH history(input_id) AS (
     SELECT bi.input_id FROM router_epoch_batches e JOIN assistant_route_batch_inputs bi ON bi.batch_id=e.batch_id WHERE e.epoch_id=?
     UNION SELECT p.input_id FROM router_snapshot_carriers c JOIN json_each(c.content,'$.recent') j

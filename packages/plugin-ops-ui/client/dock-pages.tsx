@@ -13,7 +13,7 @@ import type {BenchmarkDraftResult,BenchmarkDraftRequest} from '@cluskit/plugin-o
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
 import type {
- AssetState,DockAsset,DockCoverage,DockDiscoveryCounts,DockDenominator,DockIncident,DockLog,DockOperation,DockOriginal,DockOverview,DockPoll,DockReceipt,DockReceipts,DockRevision,DockTarget,DockTopology,
+ AssetState,DockAsset,DockCoverage,DockDiscoveryCounts,DockDenominator,DockIncident,DockLog,DockOperation,DockOriginal,DockOverview,DockPoll,DockReceipt,DockReceipts,DockRevision,DockTarget,DockTopology,ExternalJobSnapshot,
 } from '../src/dock-contract.ts'
 import {emptyPoll,pollProfiles,startDockPoll,type PollReading} from './dock-poll.ts'
 import {CursorPagination,TablePagination} from './table-pagination.tsx'
@@ -465,11 +465,13 @@ function TaskProgress({b,view,version}:{b:DockBase;view:RuntimeTaskView;version:
  </>
 }
 function WorkerExecutorHead({b,o,projection}:{b:DockBase;o:DockOverview;projection:WorkerProjectionData|null}){
+ const hasActiveExternalJob=o.task.reason==='external_operation_running'||Boolean(o.externalJobs?.some(j=>j.state==='running'||j.state==='unknown'))
+ const workerMeta=hasActiveExternalJob?'等待后台任务完成':projection?.toolCalls.length?`主执行器 · ${projection.toolCalls.length} 次调用`:'主执行器'
  return <div className="cluskit-worker-card-head">
   <div className="cluskit-worker-card-id">
-   <span className={`cluskit-worker-dot${o.task.status==='running'?' is-live':''}`} aria-hidden="true"/>
+   <span className={`cluskit-worker-dot${o.task.status==='running'||hasActiveExternalJob?' is-live':''}`} aria-hidden="true"/>
    <strong>Worker-1</strong>
-   <span className="cluskit-worker-meta">· {projection?.toolCalls.length?`主执行器 · ${projection.toolCalls.length} 次调用`:'主执行器'}</span>
+   <span className="cluskit-worker-meta">· {workerMeta}</span>
   </div>
   <div className="cluskit-worker-card-links">
    {b.canReference&&<Button size="sm" variant="outline" className="cluskit-worker-ask-btn" onClick={b.reference} title="引用当前任务在对话中追问">追问</Button>}
@@ -477,6 +479,58 @@ function WorkerExecutorHead({b,o,projection}:{b:DockBase;o:DockOverview;projecti
    {o.task.status==='interrupted'&&<Button size="sm" variant="ghost" onClick={()=>b.open('cluskit-trace-detail')} title="查看报错步骤详情">查看报错 ›</Button>}
   </div>
  </div>
+}
+function ExternalJobMonitorCard({jobs,loading=false,onRefresh}:{jobs:ExternalJobSnapshot[];loading?:boolean;onRefresh:()=>void}){
+ const [checking,setChecking]=useState(false)
+ const [syncHint,setSyncHint]=useState<string|null>(null)
+ const hasPendingReconcile=jobs.some(j=>j.state==='running'||j.state==='unknown')
+ useEffect(()=>{
+  if(!checking)return
+  if(!loading){
+   const timer=window.setTimeout(()=>{
+    setChecking(false)
+    setSyncHint('已同步最新进度（'+new Date().toLocaleTimeString()+'）')
+   },600)
+   return ()=>window.clearTimeout(timer)
+  }
+ },[checking,loading])
+ useEffect(()=>{
+  if(!syncHint)return
+  const timer=window.setTimeout(()=>setSyncHint(null),4000)
+  return ()=>window.clearTimeout(timer)
+ },[syncHint])
+ if(!jobs.length)return null
+ const stateMeta=(s:ExternalJobSnapshot['state']):{label:string;tone:'green'|'red'|'amber'|'blue'}=>
+  s==='completed'?{label:'已完成',tone:'green'}:s==='failed'?{label:'已失败',tone:'red'}:s==='unknown'?{label:'确认结果中',tone:'amber'}:{label:'执行中',tone:'blue'}
+ return <section className="cluskit-dock-focus-card" aria-label="后台异步作业监控" data-testid="cluskit-external-job-monitor">
+  <header>
+   <h3>后台异步作业监控</h3>
+   <Tag label={jobs.some(j=>j.state==='running')?'运行中':jobs.some(j=>j.state==='unknown')?'确认结果中':jobs.some(j=>j.state==='failed')?'异常终止':'已完成'} tone={jobs.some(j=>j.state==='failed')?'red':jobs.some(j=>j.state==='unknown')?'amber':jobs.some(j=>j.state==='running')?'blue':'green'}/>
+  </header>
+  {jobs.slice(0,3).map(job=>{
+   const meta=stateMeta(job.state)
+   return <div key={job.waitId} style={{display:'flex',flexDirection:'column',gap:4,padding:'6px 0',borderTop:'1px solid var(--dsw-alias-border-subtle, rgba(0,0,0,0.08))'}}>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0}}>
+     <span style={{fontSize:12,fontWeight:500,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={job.remoteJobId??job.waitId}>{job.providerName}{job.remoteJobId?` · ${job.remoteJobId}`:''}</span>
+     <Tag label={meta.label} tone={meta.tone}/>
+    </div>
+    <div style={{fontSize:11,color:'var(--dsw-alias-label-secondary, #666)',display:'flex',gap:10,flexWrap:'wrap'}}>
+     <span>{job.sourceKind==='discovery_lease'?'资产发现':job.sourceKind==='mcp_job'?'MCP 后台作业':'远端作业'}</span>
+     {typeof job.pollCount==='number'&&job.pollCount>0&&<span>已查询 {job.pollCount} 次</span>}
+     {job.progress&&<span>进度 {job.progress.done}/{job.progress.total}</span>}
+     <span>更新于 {time(job.updatedAt)}</span>
+    </div>
+    {job.reason&&<div style={{fontSize:11,color:job.state==='failed'?'var(--dsw-alias-status-danger, #c62828)':'var(--dsw-alias-label-secondary, #666)'}}>原因：{job.reason}</div>}
+    {job.recentLines.length>0&&<ul style={{margin:'2px 0 0',paddingLeft:16,fontSize:11,color:'var(--dsw-alias-label-secondary, #555)'}}>
+     {job.recentLines.slice(-3).map((line,idx)=><li key={idx} style={{color:line.level==='error'?'var(--dsw-alias-status-danger, #c62828)':line.level==='warn'?'var(--dsw-alias-status-warning, #b26a00)':undefined}}>{line.text}</li>)}
+    </ul>}
+   </div>
+  })}
+  {hasPendingReconcile&&<div className="cluskit-dock-actions" style={{alignItems:'center',gap:8}}>
+   <Button size="sm" variant="outline" disabled={checking||loading} onClick={()=>{setSyncHint(null);setChecking(true);onRefresh()}}>{checking?'刷新中…':'刷新进度'}</Button>
+   {syncHint&&<span role="status" style={{fontSize:11,color:'var(--dsw-alias-label-secondary, #666)'}}>{syncHint}</span>}
+  </div>}
+ </section>
 }
 function WorkerSubagentsList({b,subagents}:{b:DockBase;subagents:WorkerProjectionData['subagents']|undefined}){
  if(!subagents?.length)return null
@@ -654,7 +708,7 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
     {key:'agent',header:'智能体',fit:true,render:(node,idx)=>{
      const isGate=node.nodeKind==='approval_gate'
      const isBranch=node.nodeKind==='condition_branch'
-     return `${isGate?'门禁':isBranch?'宿主求值':node.taskId?`Worker-${idx+1}`:'待分配'}${node.taskId&&!isGate&&!isBranch&&projection?.subagents?.length?' + Sub':''}`
+     return `${isGate?'门禁':isBranch?'条件判断':node.taskId?`Worker-${idx+1}`:'待分配'}${node.taskId&&!isGate&&!isBranch&&projection?.subagents?.length?' + Sub':''}`
     }},
     {key:'deps',header:'依赖',fit:true,render:node=>{
      const deps=depsFor(node.nodeKey)
@@ -765,14 +819,14 @@ function Jobs({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
     <Fields rows={[[ '本地作业编号',<code>{op.id}</code>],['原作业请求编号',<code>{op.requestKey}</code>],
      ['远端作业号',op.remoteJobId??'尚无回执']]}/>
    </OpsDisclosure>
-   {disconnected?<p className="cluskit-dock-warn" role="status">控制面持续无法确认。保留最后可信记录和当前占用，不会重发新作业。</p>
+   {disconnected?<p className="cluskit-dock-warn" role="status">远端服务持续无响应。已保留最近记录与资源锁定，不会重复提交新作业。</p>
     :live.poll.fault||op.control==='unreachable'?<Info>暂未取得这次查证回执；保留最后可信状态。</Info>
-    :(op.control==='unverified'||op.lastSuccessfulControlAt===null)&&!op.waitClosed?<Info>尚无控制面成功回执，不能据此确认远端运行。</Info>
+    :(op.control==='unverified'||op.lastSuccessfulControlAt===null)&&!op.waitClosed?<Info>暂未收到远端确认，无法判断作业是否已开始运行。</Info>
     :op.state==='remote_running'&&op.control==='available'&&op.lastSuccessfulControlAt!==null?<Info>实时同步正常</Info>:null}
-   {live.poll.outputQuiet&&op.state==='remote_running'&&!disconnected&&<Info>计算阶段暂没有新的进展。只要控制面仍能应答，作业继续在远端运行。</Info>}
+   {live.poll.outputQuiet&&op.state==='remote_running'&&!disconnected&&<Info>计算阶段暂没有新输出；只要远端服务正常响应，作业仍在继续运行。</Info>}
    <div className="cluskit-dock-actions">{op.kind==='benchmark_run'?<ConfirmAction variant="primary" size="sm" disabled={c.busy||op.waitClosed}
     confirmation={canSettleRestored?{title:'核对恢复前的作业',description:'仅使用原作业请求编号查证。只有匹配到可信的退出记录，才结清原作业。',confirmLabel:'确认查证',key:JSON.stringify(request)}:undefined}
-    onConfirm={()=>{void c.run('cluskit.bench/reconcileUnknown',request,{withKey:false,allowQuarantine:true})}}>按原请求键查证</ConfirmAction>:<Button variant="outline" size="sm" onClick={live.refresh}>刷新本地查证记录</Button>}
+    onConfirm={()=>{void c.run('cluskit.bench/reconcileUnknown',request,{withKey:false,allowQuarantine:true})}}>重新查询远端状态</ConfirmAction>:<Button variant="outline" size="sm" onClick={live.refresh}>刷新本地查证记录</Button>}
    {ctl.allowed&&<Button variant="outline" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
    <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button></div>
@@ -1872,11 +1926,12 @@ export function DockMatterPage({b}:{b:DockBase}){
  const foldActionsIntoWorker=isSingleWorkerCard&&!hasFocusCard&&topActions.length>0
  const needsReboot=pending?.kind==='approval'&&pending.rebootRequired
  const isCancelled=o.task.status==='cancelled'||ds?.status==='cancelled'
- const isFailed=ds?.status==='failed'||(o.task.status==='interrupted'&&ds?.status==='interrupted')
- const discoveryStage1Done=pending?.kind==='admission'||pending?.kind==='answer'||(okCalls.length>0&&o.task.status==='waiting_user')||ds?.status==='completed'||o.discovery?.state==='ready'||o.discovery?.state==='settled'
- const discoveryStage2Done=ds?.status==='completed'||o.discovery?.state==='settled'
- const discoveryStage2Current=!isCancelled&&!isFailed&&(pending?.kind==='admission'||pending?.kind==='answer'||o.discovery?.state==='ready')
- const discoveryStage1Label=discoveryStage1Done?'已完成':isCancelled?'已取消':isFailed?'未完成':ds?.status==='running'?'进行中':'待扫描'
+ const isFailed=ds?.status==='failed'||ds?.status==='interrupted'
+ const hasDiscoveryCandidates=(o.discoveryCandidates?.length??0)>0
+ const discoveryStage1Done=pending?.kind==='admission'||o.discovery?.state==='ready'||o.discovery?.state==='settled'||hasDiscoveryCandidates
+ const discoveryStage2Done=o.discovery?.state==='settled'||(ds?.status==='completed'&&hasDiscoveryCandidates&&pending?.kind!=='admission')
+ const discoveryStage2Current=!isCancelled&&!isFailed&&discoveryStage1Done&&(pending?.kind==='admission'||o.discovery?.state==='ready')
+ const discoveryStage1Label=discoveryStage1Done?'已完成':isCancelled?'已取消':isFailed?'未完成':pending?.kind==='answer'?'待补充':ds?.status==='running'?'进行中':'待扫描'
  const discoveryStage2Label=discoveryStage2Done?'已完成':isCancelled?'已取消':isFailed?'未完成':discoveryStage2Current?'待确认':'待进入'
  return <div className="cluskit-dock-general" data-testid="cluskit-matter-detail-v2">
   {/* ① 头部摘要 + 第一行右上 [暂停/继续][取消][更多] + 第二行右侧单一权威状态徽章（对齐 UI_V2/10） */}
@@ -1936,7 +1991,7 @@ export function DockMatterPage({b}:{b:DockBase}){
   {notice&&<Feedback value={notice}/>}
   <Feedback value={ctl.unknown?'取消回执未确认，正在核对原任务，不会自动重发。':ctl.message}/>
   {ctl.plan&&<Modal open={stopConfirmOpen} tone="warning" title={'取消任务：'+(task?taskName(task):o.task.title)}
-   description="取消后无法恢复。已派发作业仍按原请求核对，不会取消远端作业或释放资源。" closeLabel="返回" onClose={()=>setStopConfirmOpen(false)}
+   description="取消后无法恢复。已提交的远端作业会继续查询结果，不会中止远端执行或释放资源。" closeLabel="返回" onClose={()=>setStopConfirmOpen(false)}
    footer={<><Button variant="outline" data-modal-autofocus onClick={()=>setStopConfirmOpen(false)}>返回</Button>
     <Button variant="primary" onClick={()=>{setStopConfirmOpen(false);void ctl.stop()}}>确认取消</Button></>}/>}
 
@@ -1961,6 +2016,8 @@ export function DockMatterPage({b}:{b:DockBase}){
     <Button size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void rerunTask()}>重新执行</Button>
    </div>
   </section>}
+
+  {o.externalJobs&&o.externalJobs.length>0&&<ExternalJobMonitorCard jobs={o.externalJobs} loading={read.loading} onRefresh={refresh}/>}
 
   {watchdog&&<section className="cluskit-dock-watchdog-card" role="status" data-testid="cluskit-watchdog-alert-card">
    <header>
@@ -2014,8 +2071,8 @@ export function DockMatterPage({b}:{b:DockBase}){
   </section>}
 
   {pending?.kind==='reconcile'&&<section className="cluskit-dock-focus-card">
-   <header><h3>控制面失联待对账核实</h3><Tag label="待对账" tone="amber"/></header>
-   <p className="cluskit-dock-summary">存在未确认结果的外呼作业，请先按原请求编号查证远端状态后再解锁或继续。</p>
+   <header><h3>远端状态未确认</h3><Tag label="待确认" tone="amber"/></header>
+   <p className="cluskit-dock-summary">存在未确认结果的远端作业，请先重新查询远端状态后再继续。</p>
   </section>}
 
   {o.discoveryDraft?.needsScope&&<Box title="等待补充发现目标范围" aside={<Tag label="待补充" tone="amber"/>}>
@@ -2120,8 +2177,7 @@ export function DockMatterPage({b}:{b:DockBase}){
     <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
     <TaskProgress b={current} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,task?.updatedAt])}/>
    </OpsDisclosure>}/>
-   {calls.length>0&&<OpsDisclosure title={`执行调用与过程摘要（${calls.length} 次）`} defaultOpen={false}>
-    <div className="cluskit-dock-calls-status"><Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/></div>
+   {calls.length>0&&<OpsDisclosure title={`执行调用与过程摘要（${calls.length} 次）`} aside={<Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/>} defaultOpen={false}>
     {failedCalls.map(c=><div key={c.callId} className="cluskit-dock-call-err">
      <div className="cluskit-dock-call-err-head">
       <strong>{c.toolName}</strong>
@@ -2131,12 +2187,15 @@ export function DockMatterPage({b}:{b:DockBase}){
      </div>
      <small>{c.errorDetail||c.errorCode||'调用返回异常'} · {c.durationMs}ms</small>
     </div>)}
-    {okCalls.length>0&&<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`}>
+    {okCalls.length>0&&(failedCalls.length>0&&okCalls.length>3?<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`} openTitle={`收起其余 ${okCalls.length} 次正常调用`}>
      <ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
       <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
       <Tag label="成功" tone="green"/>
      </li>)}</ul>
-    </OpsDisclosure>}
+    </OpsDisclosure>:<ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
+     <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
+     <Tag label="成功" tone="green"/>
+    </li>)}</ul>)}
    </OpsDisclosure>}
    <OpsDisclosure title="技术信息与历史审计">
     <Fields rows={[

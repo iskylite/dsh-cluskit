@@ -1,5 +1,7 @@
 import {useRef,useState} from 'react'
 import {Button,Checkbox,Input,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsTextArea} from './ops-content-controls.tsx'
 import type {VaultChannel,VaultCredRow} from './settings-credentials.tsx'
 
 export interface RuntimeAuthCardProps{
@@ -118,7 +120,7 @@ export function RuntimeAuthCard(p:RuntimeAuthCardProps){
    </dl>
    <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
     <span>输入新密码（加密覆盖原凭据）</span>
-    <input name="runtimeSecret" type="password" data-secret autoComplete="new-password" placeholder={`请输入更新后的${channelText}密码…`} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}/>
+    <Input name="runtimeSecret" type="password" data-secret autoComplete="new-password" placeholder={`请输入更新后的${channelText}密码…`}/>
    </label>
    <div style={{fontSize:11,color:'var(--dsh-text-muted,#6b7280)'}}>提交后仅单次验证 1 台代表节点；验证成功自动解除熔断并恢复原调度周期。</div>
    {error&&<div role="alert" style={{fontSize:12,color:'#dc2626'}}>{error}</div>}
@@ -140,24 +142,18 @@ export function RuntimeAuthCard(p:RuntimeAuthCardProps){
    <dt>所需通道</dt><dd style={{margin:0}}>{channelText}</dd>
    <dt>原因</dt><dd style={{margin:0}}>{p.reason}</dd>
   </dl>
-  <div style={{display:'flex',gap:12,fontSize:12,flexWrap:'wrap',alignItems:'center'}}>
-   <label style={{display:'flex',gap:4,alignItems:'center',cursor:'pointer'}}>
-    <input type="radio" name={`auth-${p.cardId}`} checked={authChoice==='password'} onChange={()=>setAuthChoice('password')}/>账号密码
-   </label>
-   {p.channel==='inband_ssh'&&<label style={{display:'flex',gap:4,alignItems:'center',cursor:'pointer'}}>
-    <input type="radio" name={`auth-${p.cardId}`} checked={authChoice==='private_key'} onChange={()=>setAuthChoice('private_key')}/>SSH 私钥
-   </label>}
-   <label style={{display:'flex',gap:4,alignItems:'center',cursor:'pointer'}}>
-    <input type="radio" name={`auth-${p.cardId}`} checked={authChoice==='reuse'} onChange={()=>setAuthChoice('reuse')}/>复用已有凭据
-   </label>
+  <div style={{display:'flex',gap:8,fontSize:12,flexWrap:'wrap',alignItems:'center'}}>
+   <Button type="button" size="sm" variant={authChoice==='password'?'primary':'outline'} onClick={()=>setAuthChoice('password')}>账号密码</Button>
+   {p.channel==='inband_ssh'&&<Button type="button" size="sm" variant={authChoice==='private_key'?'primary':'outline'} onClick={()=>setAuthChoice('private_key')}>SSH 私钥</Button>}
+   <Button type="button" size="sm" variant={authChoice==='reuse'?'primary':'outline'} onClick={()=>setAuthChoice('reuse')}>复用已有凭据</Button>
   </div>
 
   {authChoice==='reuse'?<label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
    <span>选择同通道可用凭据（已隐藏熔断与跨通道项）</span>
-   <select value={reuseCredId} onChange={e=>setReuseCredId(e.target.value)} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-    <option value="">请选择凭据…</option>
-    {reusableCreds.map(c=><option key={c.credId} value={c.credId}>{c.name} · {c.username}（{c.scope.label||c.scope.refs.join(', ')}）</option>)}
-   </select>
+   <DshSelect label="选择同通道可用凭据" value={reuseCredId} onChange={setReuseCredId} options={[
+    {value:'',label:'请选择凭据…'},
+    ...reusableCreds.map(c=>({value:c.credId,label:`${c.name} · ${c.username}（${c.scope.label||c.scope.refs.join(', ')}）`})),
+   ]}/>
    {reuseCredsHint(reusableCreds.length,reuseCredId)}
   </label>:<>
    <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
@@ -167,26 +163,20 @@ export function RuntimeAuthCard(p:RuntimeAuthCardProps){
    <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
     <span>{authChoice==='private_key'?'SSH 私钥（直走安全通道 · 不进对话/LLM）':'密码（直走安全通道 · 不进对话/LLM）'}</span>
     {authChoice==='private_key'
-     ?<textarea name="runtimeSecret" data-secret autoComplete="off" spellCheck={false} rows={3} style={{borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:8,fontFamily:'monospace',fontSize:12}}/>
-     :<input name="runtimeSecret" type="password" data-secret autoComplete="new-password" style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}/>}
+     ?<OpsTextArea name="runtimeSecret" data-secret autoComplete="off" spellCheck={false} rows={3} style={{fontFamily:'monospace',fontSize:12}}/>
+     :<Input name="runtimeSecret" type="password" data-secret autoComplete="new-password"/>}
    </label>
    <div style={{display:'flex',flexDirection:'column',gap:6,fontSize:12}}>
     <strong>凭据保存策略</strong>
-    <label style={{display:'flex',gap:4,alignItems:'center'}}>
-     <input type="radio" name={`save-${p.cardId}`} checked={saveMode==='once'} onChange={()=>setSaveMode('once')}/>
-     仅本次使用（仅驻留宿主内存，本次任务结束后立即擦除）
-    </label>
     <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
-     <label style={{display:'flex',gap:4,alignItems:'center'}}>
-      <input type="radio" name={`save-${p.cardId}`} checked={saveMode==='bind'} onChange={()=>setSaveMode('bind')}/>
-      加密保存并绑定至：
-     </label>
-     <select disabled={saveMode!=='bind'} value={scopeKind} onChange={e=>setScopeKind(e.target.value as typeof scopeKind)} style={{height:28,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 6px'}}>
-      <option value="node">仅当前目标节点</option>
-      <option value="rack">所属机柜（Rack，推荐）</option>
-      <option value="pod">所属 POD</option>
-      <option value="cluster">所属集群（Cluster 默认）</option>
-     </select>
+     <Button type="button" size="sm" variant={saveMode==='once'?'primary':'outline'} onClick={()=>setSaveMode('once')}>仅本次使用（结束后立即擦除）</Button>
+     <Button type="button" size="sm" variant={saveMode==='bind'?'primary':'outline'} onClick={()=>setSaveMode('bind')}>加密保存并绑定至：</Button>
+     <DshSelect disabled={saveMode!=='bind'} label="绑定范围" value={scopeKind} onChange={v=>setScopeKind(v as typeof scopeKind)} options={[
+      {value:'node',label:'仅当前目标节点'},
+      {value:'rack',label:'所属机柜（Rack，推荐）'},
+      {value:'pod',label:'所属 POD'},
+      {value:'cluster',label:'所属集群（Cluster 默认）'},
+     ]}/>
     </div>
     {p.channel==='inband_ssh'&&authChoice==='password'&&<Checkbox label="顺便分发控制机公钥，后续升级为 SSH 免密（推荐）" checked={distributeKey} onChange={setDistributeKey}/>}
    </div>

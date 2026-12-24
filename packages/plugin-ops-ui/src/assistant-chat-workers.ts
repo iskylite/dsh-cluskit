@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
-import {assertNoCredentials,displaySessionIn,MAX_RUNTIME_CONCURRENCY,defaultCpuConcurrency,type ChatJob} from '@cluskit/plugin-ops-store'
+import {assertNoCredentials,deriveTaskDisplayState,displaySessionIn,MAX_RUNTIME_CONCURRENCY,defaultCpuConcurrency,type ChatJob} from '@cluskit/plugin-ops-store'
 import {assistantStreams} from './assistant-streams.ts'
 import {conversationText} from './assistant-public-reply.ts'
 import {createStreamSanitizer} from './stream-sanitizer.ts'
@@ -19,23 +19,28 @@ const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.me
 function activeTaskContext(store:{readTx:(f:(d:any)=>any)=>any},sessionId:string):string|undefined{
  try{
   return store.readTx(d=>{
-   const rows=d.prepare(`SELECT id,title,status,updated_at FROM tasks
-    WHERE session_id=? AND status IN ('running','waiting','queued')
-    ORDER BY updated_at DESC LIMIT 5`).all(sessionId) as Array<{id:string;title:string;status:string;updated_at:number}>
+   const recentCutoff=Date.now()-10*60_000
+   const rows=d.prepare(`SELECT id,title,status,status_reason,updated_at FROM tasks
+    WHERE session_id=? AND (status IN ('active','waiting_user','interrupted') OR (status='completed' AND updated_at>=?))
+    ORDER BY updated_at DESC LIMIT 8`).all(sessionId,recentCutoff) as Array<{id:string;title:string;status:string;status_reason:string;updated_at:number}>
    if(!rows.length)return undefined
    const lines:string[]=[]
    for(const row of rows){
-    let latest=''
-    try{
-     const cp=d.prepare(`SELECT c.body_json FROM run_checkpoints c
-      JOIN run_assignments a ON a.assignment_id=c.assignment_id
-      JOIN task_runs r ON r.run_id=a.run_id
-      WHERE r.task_id=? ORDER BY c.created_at DESC LIMIT 1`).get(row.id) as {body_json?:string}|undefined
-     if(cp?.body_json){
-      const parsed=JSON.parse(cp.body_json) as {body?:string}
-      if(typeof parsed.body==='string'&&parsed.body.trim())latest=parsed.body.trim().slice(0,280)
-     }
-    }catch{}
+    const display=deriveTaskDisplayState(d,row.id)
+    const statusText=display?.badgeText??`${row.status}/${row.status_reason}`
+    let latest=display?.diagnostic?.summary?.trim().slice(0,280)??''
+    if(!latest){
+     try{
+      const cp=d.prepare(`SELECT c.body_json FROM run_checkpoints c
+       JOIN run_assignments a ON a.assignment_id=c.assignment_id
+       JOIN task_runs r ON r.run_id=a.run_id
+       WHERE r.task_id=? ORDER BY c.created_at DESC LIMIT 1`).get(row.id) as {body_json?:string}|undefined
+      if(cp?.body_json){
+       const parsed=JSON.parse(cp.body_json) as {body?:string}
+       if(typeof parsed.body==='string'&&parsed.body.trim())latest=parsed.body.trim().slice(0,280)
+      }
+     }catch{}
+    }
     if(!latest){
      try{
       const rr=d.prepare(`SELECT rr.body_json FROM run_results rr
@@ -48,11 +53,11 @@ function activeTaskContext(store:{readTx:(f:(d:any)=>any)=>any},sessionId:string
       }
      }catch{}
     }
-    const line=`- ${row.title} [${row.status}]${latest?`：${latest.replace(/\s+/gu,' ')}`:''}`
+    const line=`- ${row.title} [${statusText}] (${row.status}/${row.status_reason})${latest?`：${latest.replace(/\s+/gu,' ')}`:''}`
     try{assertNoCredentials(line);lines.push(line)}catch{}
    }
    if(!lines.length)return undefined
-   return lines.join('\n').slice(0,1500)
+   return lines.join('\n').slice(0,2000)
   })
  }catch{return undefined}
 }

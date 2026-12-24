@@ -62,14 +62,8 @@ describe('V2 Patch AC66-AC78',()=>{
   expect(db.taskFlows?.flowForTask(taskId)).toBeNull()
   expect(db.readTx(tx=>Ops.deriveTaskDisplayState(tx,taskId))!.domain).toBe('discovery')
 
-  // AC91: Stage 1 of discovery creates a waiting draft without enqueuing an AI worker run.
-  expect(db.readTx(tx=>Number(tx.prepare('SELECT count(*) n FROM task_runs WHERE task_id=?').get(taskId)!.n))).toBe(0)
-  // Explicitly enqueue a run on this task to verify AC68 NON_EXECUTION_REPORT_RE bypass when MCP proof exists.
-  const inputId=adm.inputId
-  db.writeTx(tx=>{
-   tx.prepare("UPDATE tasks SET status='active',status_reason='queued' WHERE id=?").run(taskId)
-   Ops.enqueueRunIn(tx,{taskId,causeKind:'admission',causeRef:inputId,causeVersion:1,stage:'initial',inputIds:[inputId]},Date.now())
-  })
+  // Concrete discovery targets enqueue 1 initial run on commit.
+  expect(db.readTx(tx=>Number(tx.prepare('SELECT count(*) n FROM task_runs WHERE task_id=?').get(taskId)!.n))).toBe(1)
   // Simulate real MCP call during this run, then submit a report whose text mentions '未连接' on one IP -> must NOT be falsely rejected by NON_EXECUTION_REPORT_RE
   const claim=runtime.claimNext()!
   db.writeTx(tx=>{

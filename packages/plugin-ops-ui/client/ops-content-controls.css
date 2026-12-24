@@ -6,6 +6,9 @@
  max-width: 100%;
  min-block-size: 28px;
 }
+.cluskit-content-disclosure [data-disclosure-header][data-has-accessory] {
+ justify-content: space-between;
+}
 .cluskit-content-textarea {
  min-width: 0;
  max-width: 100%;

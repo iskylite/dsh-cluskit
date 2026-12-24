@@ -34,7 +34,7 @@ export const opsErrorCatalog={
  session_not_authorized:copy('当前会话无权调用','该工具未对这个会话开放。','请核对工具的会话开放范围。'),
  schema_drift_revoked:copy('工具定义已变化','服务端定义与授权时不同，旧授权不能继续使用。','请同步目录，在核对变更后重新授权此工具。'),
  connection_requires_sync:copy('连接需要同步','此连接尚无可用的已核对目录。','请启用并测试连接，然后同步工具目录。'),
- native_managed_tool_history_unverifiable:copy('工具历史结果无法核验','审计账本没有匹配这条结果的可信记录。','请按调用编号核对账本，不要将该条历史作为执行依据。'),
+ native_managed_tool_history_unverifiable:copy('工具历史结果无法核验','审计账本没有匹配这条结果的可信记录。','请按调用编号核对执行记录，不要将该条历史作为执行依据。'),
  native_managed_tool_history_hidden_in_checkpoint:copy('工具历史已被压缩','原始工具结果位于历史摘要之中。','需要查看原始信息时，请核对审计记录。'),
  native_managed_tool_grant_changed:copy('历史工具授权已变更','当前权限与历史调用时不同。','请以当前授权决定能否发起新的调用。'),
  ops_model_policy_not_enabled:copy('未启用任何模型','当前尚未配置协调或执行模型。','请在「设置 → Cluskit 运维 → 模型策略」配置所需模型。'),

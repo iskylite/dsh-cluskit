@@ -22,6 +22,15 @@ const text=(s:unknown,max=1024):string=>{if(typeof s!=='string'||!s.trim()||Buff
 const epochRef=(r:Row):RouterEpochRef=>({epochId:String(r.epoch_id),executionSessionId:String(r.execution_session_id),sourceSessionId:String(r.source_session_id),laneKey:String(r.lane_key??''),generation:Number(r.generation),policyRevision:Number(r.policy_revision),modelRef:String(r.model_ref),ownerEpoch:String(r.owner_epoch),fence:Number(r.fence)})
 const batchRef=(ref:RouterEpochRef,r:Row):RouterBatchRef=>({...ref,batchId:String(r.batch_id),attemptId:String(r.attempt_id),requestKey:String(r.request_key),messageId:String(r.message_id),content:String(r.content)})
 const state=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
+function unwrapFrozenBatch(raw:unknown):unknown{
+ let cur=raw
+ for(let i=0;i<16&&cur&&typeof cur==='object'&&'frozenBatch' in cur;i++){
+  const next=(cur as {frozenBatch?:unknown}).frozenBatch
+  if(!next||typeof next!=='object')break
+  cur=next
+ }
+ return cur
+}
 function assertSource(d:Sql,sid:string){assertLogicalSourceIn(d,sid)}
 function assertPolicy(d:Sql,ref:Pick<RouterEpochRef,'policyRevision'|'modelRef'>){
  const p=d.prepare("SELECT * FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT * FROM model_routing_policies WHERE is_active_assistant=1').get()
@@ -381,7 +390,7 @@ export class RouterState {
   d.prepare('INSERT INTO router_carriers VALUES(?,?,?,?,?,?)').run(epoch.epochId,checkpoint.messageId,checkpoint.checkpointId,checkpoint.body,checkpoint.sha256,JSON.stringify({kind:'user'}))
   let batch:RouterBatchRef|undefined
   if(active){
-   const content=JSON.stringify({continuation:{checkpointId:checkpoint.checkpointId,inputDisposition:active.state==='included'?'included_context':'unread'},frozenBatch:JSON.parse(String(active.content))}),messageId=randomUUID()
+   const content=JSON.stringify({continuation:{checkpointId:checkpoint.checkpointId,inputDisposition:active.state==='included'?'included_context':'unread'},frozenBatch:unwrapFrozenBatch(JSON.parse(String(active.content)))}),messageId=randomUUID()
    if(Buffer.byteLength(content)>60*1024)throw Error('assistant_router_input_budget')
    d.prepare("INSERT INTO router_epoch_batches(epoch_id,batch_id,message_id,content,content_hash,state,created_at) VALUES(?,?,?,?,?,'pending',?)").run(epoch.epochId,active.batch_id!,messageId,content,hash(content),this.now())
    batch={...epoch,batchId:String(active.batch_id),attemptId:String(active.attempt_id),requestKey:String(active.request_key),messageId,content}

@@ -61,7 +61,9 @@ export const runPromptSnapshotsSql=readFileSync(new URL('../migrations/055_run_p
 export const workerSessionReuseSql=readFileSync(new URL('../migrations/056_worker_session_reuse.sql',import.meta.url),'utf8')
 export const assistantAttachmentsSql=readFileSync(new URL('../migrations/057_assistant_attachments.sql',import.meta.url),'utf8')
 export const opsCredentialsAndScheduleAuthSql=readFileSync(new URL('../migrations/058_ops_credentials_and_schedule_auth.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=58
+export const externalOperationReasonsSql=readFileSync(new URL('../migrations/059_external_operation_reasons.sql',import.meta.url),'utf8')
+export const mcpAsyncJobsSql=readFileSync(new URL('../migrations/060_mcp_async_jobs.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=60
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -121,6 +123,8 @@ const steps=[
   {version:56,sql:workerSessionReuseSql,label:'Configurable same-task Worker session reuse retention and shared execution_session_id across sequential assignments'},
   {version:57,sql:assistantAttachmentsSql,label:'Tiered native attachment metadata, remote MCP staging ledger and file milestone trace table'},
   {version:58,sql:opsCredentialsAndScheduleAuthSql,label:'Local encrypted credential vault, ledger hierarchy bindings, dual-mode schedule configs and mandate-based schedule auth'},
+  {version:59,sql:externalOperationReasonsSql,label:'Distinguish external_operation_running and waiting_time from input_required'},
+  {version:60,sql:mcpAsyncJobsSql,label:'Generic MCP async contracts and runtime-owned background jobs'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

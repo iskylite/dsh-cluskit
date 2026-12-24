@@ -1,12 +1,21 @@
 /* DSH owns the scrollport, its composer reservation and both tab bars. */
 .cluskit-trajectory {
  container: ops-track / inline-size;
+ display: flex;
+ flex-direction: column;
+ flex: 1 0 auto;
+ min-height: 100%;
  inline-size: min(100% - 32px, 920px);
  margin-inline: auto;
  color: var(--dsw-alias-label-primary);
  font-size: 13px;
  line-height: 1.5;
  overflow-anchor: none;
+}
+.cluskit-trajectory-result {
+ display: flex;
+ flex-direction: column;
+ flex: 1 0 auto;
 }
 .cluskit-trajectory-toolbar,.cluskit-trajectory-foot {
  position: sticky;
@@ -30,6 +39,7 @@
 }
 .cluskit-trajectory-meta > :last-child { text-align: end; }
 .cluskit-trajectory-events { list-style: none; margin: 0; padding: 6px 0 0; }
+.cluskit-trajectory-events:empty { padding: 0; }
 .cluskit-trajectory-meta button { color:var(--dsw-alias-state-business-primary); }
 .cluskit-trajectory-marker {
  display:grid; place-items:center; justify-self:center;
@@ -109,8 +119,75 @@
  .cluskit-trajectory-foot { flex-wrap: wrap; padding-block: 6px; }
 }
 
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) {
+ justify-content: flex-start;
+ background: var(--dsw-alias-bg-base);
+}
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) > [data-slot-factory-children='cluskit.conversation.content:views'],
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) > [data-slot-factory-children='cluskit.conversation.content:views'] > [data-slot='cluskit.conversation.session'] {
+ display: flex;
+ flex-direction: column;
+ flex: 1 0 auto;
+ min-height: 100%;
+}
 .cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) [data-composer-seat] { display:none; }
 .cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) .cluskit-trajectory-foot { bottom: 0; }
+.cluskit-trajectory-empty {
+ flex: 1;
+ display: flex;
+ flex-direction: column;
+ align-items: center;
+ justify-content: center;
+ text-align: center;
+ padding: 40px 20px 56px;
+ gap: 8px;
+}
+.cluskit-trajectory-empty-icon {
+ width: 48px;
+ height: 48px;
+ border-radius: 12px;
+ display: grid;
+ place-items: center;
+ background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent);
+ border: 1px solid var(--dsw-alias-border-l2);
+ color: var(--dsw-alias-label-tertiary);
+ margin-bottom: 6px;
+}
+.cluskit-trajectory-empty h4 {
+ margin: 0;
+ font-size: 15px;
+ font-weight: 600;
+ color: var(--dsw-alias-label-primary);
+}
+.cluskit-trajectory-empty p {
+ margin: 0;
+ max-width: 380px;
+ font-size: 12.5px;
+ line-height: 1.6;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-trajectory-empty-chips {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: center;
+ gap: 8px;
+ margin-top: 8px;
+}
+.cluskit-trajectory-empty-chips span {
+ font-size: 11px;
+ padding: 3px 10px;
+ border-radius: 999px;
+ border: 1px solid var(--dsw-alias-border-l2);
+ background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-trajectory-empty-actions {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: center;
+ gap: 8px;
+ margin-top: 12px;
+}
 
 /* Explicit day/task groups appear only when one plan or batch is selected. */
 .cluskit-trajectory-events li.cluskit-trajectory-group {

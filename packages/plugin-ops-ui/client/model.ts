@@ -141,7 +141,7 @@ export function taskLabel(t:TaskItem):TaskLabel {
  if(t.status==='completed')return {text:'已完成',tone:'green'}
  if(t.reason==='reconciliation_required'&&!(t.status==='waiting_user'&&t.controlIntent==='pause'))return {text:'待核对',tone:'amber'}
  if(t.controlIntent==='pause'){
-  const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停'
+  const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停（执行中的步骤继续跑完）':'已暂停'
   // A pause freezes new work, not the owner's pending decision. Never infer
   // waiting_user from amber tone, a running child or the aggregate count.
   return {text,tone:'amber'}

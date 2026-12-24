@@ -35,7 +35,7 @@ export function runtimeHealth(db:Pick<OpsDatabase,'readTx'>,owner:RuntimeOwner,n
    WHERE created_at>=? GROUP BY tool_name,args_redacted_json,preview_text HAVING count(*)>=3 ORDER BY n DESC LIMIT 8`).all(now-300000)
   return {version:1,role:owner.role,pid:process.pid,ownerEpoch:owner.epoch,generation:Number(state.recovery_generation),quarantined:state.recovery_quarantine!==0,
    sampledAt:now,lifecycle:'running',lastProgressAt:typeof progress==='number'?progress:null,
-   queues:{routing:queue('assistant_inputs',"state='pending_route'",'created_at'),workers:queue('task_runs',"state='queued'",'created_at'),
+   queues:{routing:queue('assistant_inputs',"state='pending_route' AND NOT EXISTS(SELECT 1 FROM router_deferred_inputs f WHERE f.input_id=assistant_inputs.input_id AND f.released_at IS NULL)",'created_at'),workers:queue('task_runs',"state='queued'",'created_at'),
     projections:queue('assistant_projection_outbox','projected_at IS NULL','created_at'),effects:queue('ops_outbox','settled_at IS NULL','due_at')},
    responsibility:{openOperations:Number(d.prepare("SELECT count(*) n FROM ops_operations WHERE effect_state NOT IN ('completed','failed','cancelled')").get()!.n),
     activeHolds:Number(d.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL').get()!.n)},

@@ -235,7 +235,7 @@
   <circle cx="946" cy="700" r="10" fill="#2563EB"/>
   <text x="946" y="704" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
   <text x="964" y="704" class="sans" font-size="12.5" font-weight="700" fill="#1D4ED8">同任务保留期内复用原会话</text>
-  <text x="936" y="726" class="sans" font-size="11.5" fill="#475569">上一段结束后即释放内存与并发槽位；</text>
+  <text x="936" y="726" class="sans" font-size="11.5" fill="#475569">上一段结束后即释放内存与并发名额；</text>
   <text x="936" y="744" class="sans" font-size="11.5" fill="#475569">默认 30 分钟内，同任务的答复、追问</text>
   <text x="936" y="762" class="sans" font-size="11.5" fill="#475569">或恢复直接 resume 原会话续跑，投影</text>
   <text x="936" y="780" class="sans" font-size="11.5" fill="#475569">保持连续上下文；超时或完结后新建。</text>

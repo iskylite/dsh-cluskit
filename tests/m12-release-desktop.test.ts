@@ -9,10 +9,11 @@ const script=resolve('scripts/release-desktop.mjs')
 const {parseReleaseArgs,dryRunPlan,releaseEnvironment}=await import(pathToFileURL(script).href)
 const {desktopDmgName,verifyDesktopBundleVersion,desktopVersion,productVersion,productVersionKey,upstreamRelease,packageVersion,packageVersionFor,linuxRunName}=await import(pathToFileURL(resolve('scripts/m12-desktop-version.mjs')).href)
 const {resolveDesktopHome}=await import(pathToFileURL(resolve('scripts/m12-desktop-home.mjs')).href)
-// The Cluskit plugin uses the stock 0.3.0-rc.2 host. Only the archived alpha.4
-// checkout qualifies for the custom DMG; a synthetic plan is not a release.
-const pluginHost=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
-const expectedRelease=pluginHost?'0.3.0-rc.2':'0.2.3-alpha.4'
+// The Cluskit plugin tracks the stock 0.3.x host declared in package.json.
+const hostVersion=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
+const pluginHost=hostVersion.startsWith('0.3.')
+const thirdPartyRelease=JSON.parse(readFileSync(resolve('third_party/deepseek-harness/package.json'),'utf8')).version
+const expectedRelease=pluginHost?hostVersion:'0.2.3-alpha.4'
 const temp:string[]=[]
 const fixture=()=>{const p=realpathSync(mkdtempSync(join(tmpdir(),'dsh-desktop-plan-test-')));temp.push(p);return p}
 afterEach(()=>{for(const p of temp.splice(0))rmSync(p,{recursive:true,force:true})})
@@ -128,7 +129,7 @@ it('CLI validates the physical checkout and exact release tag without creating o
   expect(result.status).toBe(1);expect(result.stderr).toMatch(/macOS arm64 or x64/u)
   return
  }
- assertPhysicalPin(resolve('third_party','deepseek-harness'),pluginHost?'3c8592f5417a5cb74e52832ac656260f3a3b58ee':pin,'dsh-v'+expectedRelease)
+ assertPhysicalPin(resolve('third_party','deepseek-harness'),pluginHost?'3c8592f5417a5cb74e52832ac656260f3a3b58ee':pin,'dsh-v'+(pluginHost?thirdPartyRelease:expectedRelease))
  const dry=dryCli(resolve(),'--output',output,'--upstream-cache',cache)
  if(pluginHost){
   expect(dry.status).toBe(1)
@@ -212,12 +213,12 @@ it('uses the exact pinned release plus private build metadata only for distribut
  expect(upstreamRelease).toBe(expectedRelease)
  expect(packageVersion).toBe(upstreamRelease+'+cluskit.'+productVersion)
  for(const manifest of ['package.json','apps/desktop/package.json'])
-  expect(JSON.parse(readFileSync(resolve('third_party/deepseek-harness',manifest),'utf8')).version).toBe(upstreamRelease)
+  expect(JSON.parse(readFileSync(resolve('third_party/deepseek-harness',manifest),'utf8')).version).toBe(pluginHost?thirdPartyRelease:upstreamRelease)
  expect(desktopDmgName(productVersion,'${arch}')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-${arch}-adhoc.dmg')
  expect(linuxRunName(upstreamRelease,productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-amd64.run')
  expect(linuxRunName(upstreamRelease,productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-arm64.run')
  expect(packageVersionFor('1.2.3','0.0.5-alpha01')).toBe('1.2.3+cluskit.0.0.5-alpha01')
- expect(desktopVersion(productVersion).bundleVersion).toBe('9')
+ expect(desktopVersion(productVersion).bundleVersion).toBe(String(JSON.parse(readFileSync(resolve('package.json'),'utf8')).desktopBuildNumber))
  expect(()=>desktopVersion(packageVersion)).toThrow()
  for(const bad of ['^0.2.3','0.2.3-alpha.4+sha','0.2.3-','0.2.3/alpha','1.2.3-alpha..4','1.2.3-alpha.04',null]){
   expect(()=>packageVersionFor(bad,productVersion)).toThrow()

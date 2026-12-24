@@ -12,7 +12,7 @@ const stages:Record<string,string>={initial:'首次执行',planning:'制定计�
 const reports={progress:'进度记录',waiting:'等待条件',ready:'报告',blocked:'阻塞记录',failed:'失败记录',dropped:'终止记录'}
 const categories={effect:'远端作业',acceptance:'成果验收',publication:'成果发布',measurement:'实测证据',physical_hold:'物理设备',external_review:'外发审批'}
 const statuses:Record<DockReceipt['kind'],Record<string,Badge>>={
- effect:{accepted:['已受理','info'],prepared:['已登记','quiet'],queued:['排队中','info'],dispatched:['已发出','info'],running:['运行中','info'],completed:['完成回执','success'],failed:['失败回执','danger'],cancelled:['取消回执','quiet'],not_found:['未查到','warning'],unknown:['待核对','warning']},
+ effect:{accepted:['已受理','info'],prepared:['已登记','quiet'],queued:['排队中','info'],dispatched:['已发出','info'],running:['运行中','info'],completed:['已完成','success'],failed:['已失败','danger'],cancelled:['已取消','quiet'],not_found:['未查到','warning'],unknown:['待确认','warning']},
  acceptance:{accepted:['验收通过','success'],rejected:['已驳回','warning']},
  publication:{applied:['已发布','success'],unknown:['待核对','warning'],dispatched:['待查证','warning'],failed:['发布失败','danger']},
  measurement:{current:['有效','success'],invalidated:['已失效','warning']},

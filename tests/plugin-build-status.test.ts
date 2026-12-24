@@ -54,7 +54,9 @@ it('packages top-level and all sub-plugin manifests with engines.dsh and compati
  const tgz=stdout.trim().split('\n').at(-1)!
  const sha=tgz+'.sha256'
  const readEntry=(entry:string)=>JSON.parse(execFileSync('tar',['-xOf',tgz,entry],{encoding:'utf8'}))
- const compatibleVersions=['0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3','0.3.0','0.3.1']
+ const {readFileSync}=await import('node:fs')
+ const hostVersion=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
+ const compatibleVersions=['0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3',hostVersion,'0.3.0','0.3.1']
  try{
   const top=readEntry('package/package.json')
   expect(top.engines?.dsh).toBe('^0.3.0-rc.1')
@@ -66,10 +68,12 @@ it('packages top-level and all sub-plugin manifests with engines.dsh and compati
    expect(sub.engines?.dsh).toBe('^0.3.0-rc.1')
    const dshPeers=Object.entries<string>(sub.peerDependencies??{}).filter(([key])=>key.startsWith('@deepseek-ai/dsh-'))
    expect(dshPeers.length).toBeGreaterThan(0)
-   for(const [,range] of dshPeers)expect(range).toBe('^0.3.0-rc.1')
+   for(const [,range] of dshPeers)expect(range).toMatch(/^\^0\.3\.0-rc\.\d+$/)
    const {engines:_engines,...withoutEngines}=sub
    for(const ver of compatibleVersions){
     expect(evaluatePluginCompatibility(sub,{},ver)).toBeUndefined()
+   }
+   for(const ver of [hostVersion,'0.3.0','0.3.1']){
     expect(evaluatePluginCompatibility(withoutEngines,{},ver)).toBeUndefined()
    }
    expect(evaluatePluginCompatibility(sub,{},'0.4.0')).toMatchObject({requirements:{'engines.dsh':'^0.3.0-rc.1'}})

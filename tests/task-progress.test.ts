@@ -15,7 +15,7 @@ it('shows dated evidence, not a guessed start, task completion, acceptance or ra
 it('keeps a late report separate from acceptance and does not claim a remote exit on unknown',()=>{
  const rows=taskProgress({runs:[],reports:[{...report,staleReason:'stale_runtime_assignment'}]},
   [{...receipt,kind:'acceptance'},{...receipt,id:'unknown',status:'unknown'}])
- expect(rows.map(r=>r.badge[0])).toEqual(['验收通过','待核对','未采用'])
+ expect(rows.map(r=>r.badge[0])).toEqual(['验收通过','待确认','未采用'])
  expect(rows.at(-1)?.at).toBe(150)
 })
 it('skips missing and out of range timestamps, preserving valid tied records',()=>{

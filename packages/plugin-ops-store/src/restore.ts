@@ -426,7 +426,11 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
   if(table==='run_inputs'&&version<18)for(const row of restored){
    if(row.input_mode!=='own')fail('target has unrepresented live evidence: '+table)
   }
-  const ordered=(rows:typeof expected)=>rows.map(row=>keys?Object.fromEntries(keys.map(key=>[key,row[key]])):row).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
+  if(table==='runtime_limits'&&version<56)for(const row of restored){
+   if(row.worker_session_reuse_sec!==1800)fail('target has unrepresented live evidence: '+table)
+  }
+  const effectiveKeys=table==='runtime_limits'&&version<56&&keys?keys.filter(key=>key!=='worker_session_reuse_sec'&&key!=='model_slots'&&key!=='max_resident'):keys
+  const ordered=(rows:typeof expected)=>rows.map(row=>effectiveKeys?Object.fromEntries(effectiveKeys.map(key=>[key,row[key]])):row).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
   same(ordered(expected),ordered(restored),'target has unrepresented live evidence: '+table)
  }
  if(ledgerVersion>=22&&(live.domainRecords||archived.domainRecords))tables.push('benchmark_runs','benchmark_run_bindings','benchmark_steps','benchmark_plan_cells','benchmark_coverage_baselines','benchmark_commands','benchmark_results','benchmark_result_sources','benchmark_profiles','benchmark_profile_default')

@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {Row,Sql} from './db.ts'
 import {assertAssistantDisplayIn,assertTaskAssistantIn} from './assistant-identity.ts'
 import type {WorkerReport} from './task-runs.ts'
+import {MCP_JOB_REF_PREFIX} from './mcp-jobs.ts'
 
 // Before this cleanup existed, stop invalidated the Run but left the Wait open.
 // Require the durable stop CAS and a single, still-unanswered local gate. Neither
@@ -51,7 +52,11 @@ export function validateWaitsIn(d:Sql,run:Row,report:WorkerReport,now:number){
  for(const w of waits){
   if(!['external_operation','dependency','resource','time'].includes(w.kind)||typeof w.targetRef!=='string'||!w.targetRef.trim()||w.targetRef.length>256||!Number.isSafeInteger(w.targetVersion)||w.targetVersion<1||w.deadlineAt!==undefined&&(!Number.isSafeInteger(w.deadlineAt)||w.deadlineAt<=now))throw Error('invalid_runtime_wait')
   if(w.kind==='resource')throw Error('runtime_resource_checker_unavailable')
-  if(w.kind==='external_operation'){
+  if(w.kind==='external_operation'&&w.targetRef.startsWith(MCP_JOB_REF_PREFIX)){
+   // V2 Patch 3 §7.3: a runtime-owned MCP job of this very task.
+   const job=d.prepare('SELECT version FROM mcp_jobs WHERE job_id=? AND task_id=?').get(w.targetRef.slice(MCP_JOB_REF_PREFIX.length),run.task_id!)
+   if(!job||Number(job.version)!==w.targetVersion)throw Error('runtime_wait_scope_denied')
+  }else if(w.kind==='external_operation'){
    const op=d.prepare('SELECT w.* FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE w.wait_id=? AND o.task_id=?').get(w.targetRef,run.task_id!)
    if(!op){
     const leaseId=w.targetRef.startsWith('discovery_lease:')?w.targetRef.slice('discovery_lease:'.length):w.targetRef
@@ -83,10 +88,97 @@ export function satisfyGroupIn(d:Sql,groupId:string,now:number,enqueue:Enqueue):
  if(g.closed_at!==null)return typeof g.successor_run_id==='string'?g.successor_run_id:null
  const r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(g.origin_run_id!)!,t=d.prepare('SELECT * FROM tasks WHERE id=?').get(r.task_id!)!,s=d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
  const members=d.prepare('SELECT * FROM run_wait_members WHERE group_id=?').all(groupId)
- if(members.some(w=>w.state==='failed'||w.state==='expired')){
+ const failedMembers=members.filter(w=>w.state==='failed'||w.state==='expired')
+ if(failedMembers.length){
   d.prepare('UPDATE run_wait_groups SET closed_at=? WHERE group_id=? AND closed_at IS NULL').run(now,groupId)
   d.prepare("UPDATE task_runs SET state='failed',updated_at=? WHERE run_id=? AND state='waiting'").run(now,r.run_id!)
-  if(t.control_intent==='run'&&t.control_revision===r.control_revision&&t.current_contract_revision===r.contract_revision)d.prepare("UPDATE tasks SET status='interrupted',status_reason='reconciliation_required',updated_at=? WHERE id=?").run(now,r.task_id!)
+  const deterministicDiscoveryFailures=new Set(['discovery_scope_mismatch','incomplete_discovery_receipt','incomplete_discovery_coverage','invalid_discovery_cursor','invalid_discovery_event_page','remote_discovery_failed'])
+  let exitReason='wait_failed'
+  let summary='后台等待的任务或操作未成功完成，任务已中断。'
+  let likelyCause='异步等待回执返回失败或已超时。'
+  let suggestedAction='请查看任务详情中的后台作业状态与诊断信息后决定重试或调整参数。'
+  let statusReason:'run_failed'|'reconciliation_required'='reconciliation_required'
+  const evidenceItems:string[]=[]
+  for(const m of failedMembers){
+   const kind=String(m.kind),targetRef=String(m.target_ref),mState=String(m.state)
+   if(kind==='external_operation'&&targetRef.startsWith(MCP_JOB_REF_PREFIX)){
+    const job=d.prepare('SELECT job_id,handle,origin_tool,state,remote_state,last_poll_error,last_summary FROM mcp_jobs WHERE job_id=?').get(targetRef.slice(MCP_JOB_REF_PREFIX.length))
+    if(job){
+     exitReason=mState==='expired'?'wait_timeout':'wait_failed'
+     evidenceItems.push(`后台作业: ${String(job.origin_tool)} ${String(job.handle)}`,`本地状态: ${String(job.state)}`,...(job.remote_state?[`远端状态: ${String(job.remote_state)}`]:[]),...(job.last_poll_error?[`轮询错误: ${String(job.last_poll_error)}`]:[]))
+     summary=`后台作业（${String(job.origin_tool)} ${String(job.handle)}）在等待期限内未取得终态，任务已中断。`
+     likelyCause='远端作业执行时间超过等待期限，或轮询工具持续无法返回可识别的状态。'
+     suggestedAction='请在远端核对该作业的真实结果后再决定重试或继续；不会自动重发写操作。'
+     statusReason='reconciliation_required'
+     break
+    }
+   }
+   if(kind==='external_operation'){
+    const leaseId=targetRef.startsWith('discovery_lease:')?targetRef.slice('discovery_lease:'.length):targetRef
+    const lease=d.prepare('SELECT lease_id,remote_scan_id,outcome_unknown FROM discovery_scan_leases WHERE lease_id=?').get(leaseId)
+    if(lease){
+     const occ=d.prepare('SELECT status,reason,observation_count FROM discovery_occurrences WHERE lease_id=? ORDER BY rowid DESC LIMIT 1').get(leaseId)
+     const occReason=typeof occ?.reason==='string'&&occ.reason?occ.reason:mState==='expired'?'wait_timeout':'discovery_scan_failed'
+     const remoteId=typeof lease.remote_scan_id==='string'&&lease.remote_scan_id?lease.remote_scan_id:null
+     exitReason=occReason
+     evidenceItems.push(`发现租约: ${leaseId}`,...(remoteId?[`远端作业: ${remoteId}`]:[]),`状态: ${String(occ?.status??mState)}`,`原因: ${occReason}`,`已采集观察: ${Number(occ?.observation_count??0)}`)
+     if(deterministicDiscoveryFailures.has(occReason)){
+      statusReason='run_failed'
+      summary=`只读发现扫描失败（${occReason}），未产生自动纳管变更。`
+      likelyCause=occReason==='discovery_scope_mismatch'?'远端返回的目标超出本次扫描范围，或回执校验未通过。':'远端发现任务回执不完整或执行失败。'
+      suggestedAction='请核对目标范围与连接健康后重新执行发现任务。'
+     }else{
+      summary=`只读发现扫描未完成（${occReason}），任务已中断。`
+      likelyCause=occReason==='reconcile_timeout'?'轮询远端发现结果超时，尚未取得完整终态回执。':'发现作业在等待回执期间中断。'
+      suggestedAction='可点击重试重新发起只读发现，或先检查 MCP 连接与远端任务状态。'
+     }
+     break
+    }
+    const op=d.prepare('SELECT o.operation_id,o.kind,o.remote_job_id,o.effect_state FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE w.wait_id=?').get(targetRef)
+    if(op){
+     const eff=String(op.effect_state??'unknown')
+     const remoteId=typeof op.remote_job_id==='string'&&op.remote_job_id?op.remote_job_id:String(op.operation_id)
+     exitReason=eff==='failed'?'remote_operation_failed':mState==='expired'?'wait_timeout':'reconciliation_required'
+     evidenceItems.push(`作业类型: ${String(op.kind??'operation')}`,`远端作业: ${remoteId}`,`效应状态: ${eff}`)
+     if(eff==='failed'){
+      statusReason='run_failed'
+      summary=`后台作业（${String(op.kind??'operation')} ${remoteId}）执行失败，任务已中断。`
+      likelyCause='远端执行返回失败状态。'
+      suggestedAction='请检查远端作业日志与参数后重新执行。'
+     }else{
+      statusReason='reconciliation_required'
+      summary=`后台作业（${String(op.kind??'operation')} ${remoteId}）结果待核对（${eff}），任务已中断。`
+      likelyCause='未能确认远端写操作是否已完全生效，为防止重复副作用已暂停自动重试。'
+      suggestedAction='请核对控制面与远端作业状态后再决定下一步操作。'
+     }
+     break
+    }
+   }
+   exitReason=mState==='expired'?'wait_timeout':'wait_failed'
+   evidenceItems.push(`等待类型: ${kind}`,`引用: ${targetRef}`,`状态: ${mState}`)
+   summary=mState==='expired'?`等待项（${kind}）已超时，任务已中断。`:`等待项（${kind}）执行失败，任务已中断。`
+  }
+  if(t.control_intent==='run'&&t.control_revision===r.control_revision&&t.current_contract_revision===r.contract_revision){
+   d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=?").run(statusReason,now,r.task_id!)
+   const hasDiag=!!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_run_diagnostics'").get()
+   if(hasDiag){
+    d.prepare(`INSERT INTO task_run_diagnostics(diagnostic_id,task_id,run_id,exit_reason,summary,likely_cause,evidence_items_json,suggested_action,generated_by,model_ref,created_at)
+     VALUES(?,?,?,?,?,?,?,?,'host_native',NULL,?)`).run(randomUUID(),r.task_id!,r.run_id!,exitReason,summary,likelyCause,JSON.stringify(evidenceItems),suggestedAction,now)
+   }
+   try{
+    const inputRow=d.prepare('SELECT input_id FROM assistant_input_ownership WHERE task_id=? ORDER BY updated_at,input_id LIMIT 1').get(r.task_id!)
+    const title=typeof t.title==='string'&&t.title?`「${t.title}」`:''
+    const notice=`${title}${summary} 建议：${suggestedAction}`
+    if(inputRow?.input_id){
+     d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at) VALUES(?,?,?,?,'reply',?,?)").run(randomUUID(),t.session_id!,inputRow.input_id!,randomUUID(),notice,now)
+    }else{
+     const command=d.prepare('SELECT command_id FROM action_owner_commands WHERE task_id=? ORDER BY created_at,command_id LIMIT 1').get(r.task_id!)
+     if(command?.command_id){
+      d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at,owner_command_id) VALUES(?,?,NULL,?,'reply',?,?,?)").run(randomUUID(),t.session_id!,randomUUID(),notice,now,command.command_id!)
+     }
+    }
+   }catch{/* standalone fixtures may lack projection origin */}
+  }
   d.prepare("UPDATE run_questions SET state='superseded' WHERE run_id=? AND state='pending'").run(r.run_id!)
   return null
  }

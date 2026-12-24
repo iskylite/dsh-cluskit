@@ -292,7 +292,8 @@ it.each([false,true])('keeps a deterministic resume from blocking other tasks in
  expect(g.runtime.storeResult(first,'b-ready',body)).toEqual(saved)
  g.runtime.recover()
  expect(g.schedules.tick()).toEqual({observed:0,context:0,skipped:0})
- const second=g.runtime.claimNext()!
+ // When wait=true, B auto-completing satisfies A's dependency; the first claimNext() retires stale-policy A.
+ const second=wait?(expect(g.runtime.claimNext()).toBeUndefined(),g.runtime.claimNext()!):g.runtime.claimNext()!
  expect(second?.taskId).toBe(c)
  expect(second.frozenInputs.some(x=>x.inputMode==='context')).toBe(false)
  expect(g.runtime.claimNext()).toBeUndefined()

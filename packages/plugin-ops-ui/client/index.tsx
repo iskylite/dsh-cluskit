@@ -239,6 +239,30 @@ function useFlows(feed:FlowFeed,sessionId:string){
  const snap=useCallback(()=>feed.snapshot(sessionId),[feed,sessionId])
  return useSyncExternalStore(feed.subscribe,snap,snap)
 }
+function AssistantActivitySectionActions({sessionId,store}:{sessionId:string;store:AssistantStore}){
+ const s=useData(store)
+ const spanRef=useRef<HTMLSpanElement>(null)
+ const didAutoExpandRef=useRef(false)
+ const runningCount=s.current===sessionId&&assistantOnly(s)?(s.data?.counts?.running??0):0
+ useEffect(()=>{
+  if(didAutoExpandRef.current)return
+  const section=spanRef.current?.closest('[data-session-panel-section="cluskit-activities"]')
+  if(!section)return
+  if(section.querySelector('[data-activity-row][data-expanded="true"]')){
+   didAutoExpandRef.current=true
+   return
+  }
+  const btn=section.querySelector<HTMLButtonElement>('[data-activity-row][data-activity-status="running"][data-expanded="false"] button[aria-expanded="false"]')
+  if(btn){
+   didAutoExpandRef.current=true
+   btn.click()
+  }
+ },[sessionId,runningCount])
+ if(!assistantOnly(s)||s.current!==sessionId||!s.data?.counts)return <span ref={spanRef} className="cluskit-activity-counts" hidden/>
+ const {running,pending}=s.data.counts
+ const text=[running&&running+' 进行中',pending&&pending+' 待处理'].filter(Boolean).join(' · ')
+ return <span ref={spanRef} className="cluskit-activity-counts" hidden={!text}>{text}</span>
+}
 function AssistantActivitySlotScope({sessionId,itemId,store,feed,call,dismissOverlay,mode}:{
  sessionId:string;itemId:string;store:AssistantStore;feed:FlowFeed;call:Call;dismissOverlay?:()=>void;mode:'content'|'actions'
 }){
@@ -443,6 +467,14 @@ export function apply(ctx:Context){
  slots.inject('sidebar.panellist.trailing',()=>slots.register({name:'sidebar.panellist.trailing',id:PANEL},
   ({wide}:PropsRuntime<'sidebar.panellist.trailing'>)=>{const count=useData(store).data?.pendingCount??0
    return count>0?<span className="cluskit-pending" data-wide={wide} aria-label={`${count} 项待处理`}>{wide?count:null}</span>:null}))
+ slots.inject('sidebar.panellist.actions',()=>slots.register({name:'sidebar.panellist.actions',id:'cluskit-pin-guard'},
+  function CluskitPinGuard({entries,onPinnedChange}:PropsRuntime<'sidebar.panellist.actions'>){
+   const unpinned=entries?.some(e=>e.id===PANEL&&!e.pinned)??false
+   useEffect(()=>{
+    if(unpinned)onPinnedChange?.(PANEL,true)
+   },[unpinned,onPinnedChange])
+   return null
+  }))
  slots.inject('main',()=>slots.register({name:'main',key:PANEL,
   children:{'cluskit.conversation':{kind:'single',scope:'session'},'cluskit.rightbar':{kind:'single',scope:'session'}},
  },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/><OverflowTooltipHost/></>))
@@ -498,12 +530,7 @@ export function apply(ctx:Context){
  },()=> <span className="cluskit-task-glyph"><IconFlatListOutlineRegular size={16}/><span className="cluskit-task-dot"/></span>))
  slots.inject('cluskit.conversation.session.panel.section.actions',()=>slots.register({
   name:'cluskit.conversation.session.panel.section.actions',key:'cluskit-activities',
- },({sessionId})=>{
-  const s=useData(store)
-  if(!assistantOnly(s)||s.current!==sessionId||!s.data?.counts)return null
-  const {running,pending}=s.data.counts
-  return <span className="cluskit-activity-counts">{[running&&running+' 进行中',pending&&pending+' 待处理'].filter(Boolean).join(' · ')}</span>
- }))
+ },({sessionId})=><AssistantActivitySectionActions sessionId={sessionId} store={store}/>))
  slots.inject('cluskit.conversation.session.panel.activity.item.content',()=>slots.register({
   name:'cluskit.conversation.session.panel.activity.item.content',key:'cluskit-activities',
  },({sessionId,itemId})=><AssistantActivitySlotScope sessionId={sessionId} itemId={itemId} store={store} feed={flowFeed} call={call} mode="content"/>))

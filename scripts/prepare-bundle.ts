@@ -32,7 +32,8 @@ export function selectCompactionBackend(text:string):string {
 export function prepareBundle(): void {
   const manifest = JSON.parse(readFileSync(join(source,'package.json'),'utf8'))
   const paths = Object.keys(pins)
-  if (manifest.version !== '0.3.0-rc.2' || JSON.stringify(manifest.dsh.bundle.patch) !== JSON.stringify(paths.map(p=>'./'+p))) {
+  const expectedDshVersion = JSON.parse(readFileSync(join(root,'third_party/deepseek-harness/package.json'),'utf8')).version
+  if (manifest.version !== expectedDshVersion || JSON.stringify(manifest.dsh.bundle.patch) !== JSON.stringify(paths.map(p=>'./'+p))) {
     throw new Error('Pinned Web bundle version or ordered layers changed')
   }
   const outputs = paths.map(path => {

@@ -135,12 +135,12 @@ function Order(props:Props&{storageKey:string}){
    if(signal.aborted)return
    const held=recalled(storageKey)
    setReview(null);setPending(held)
-   setMessage(held?'未核实原回执，不会重发。':'未能核对原计划，请刷新后重新预演。')
+   setMessage(held?'尚未确认工单状态，不会重复提交。':'未能核对原计划，请刷新后重新预演。')
   }finally{if(!signal.aborted){locked.current=false;setBusy(false)}}
  }
  if(pending)return <>
-  <p role="status">{message||'原工单回执尚未核实，不会重发。'}</p>
-  <Button variant="outline" size="sm" disabled={busy} onClick={()=>{void submit('lookup')}}>核对原工单回执</Button>
+  <p role="status">{message||'工单状态尚未确认，不会重复提交。'}</p>
+  <Button variant="outline" size="sm" disabled={busy} onClick={()=>{void submit('lookup')}}>查询工单状态</Button>
  </>
  return <>
   {message&&<p role="status">{message}</p>}

@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {readdirSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {createRequire} from 'node:module'
 import {describe,expect,it,vi} from 'vitest'
@@ -183,5 +183,102 @@ describe('OpsDataTable',()=>{
    await act(async()=>root.unmount())
    vi.unstubAllGlobals()
   }
+ })
+
+ it('allows vertical scroll chaining in nested scroll containers and avoids double scroll in DomainCardFrame',()=>{
+  const clientDir=join(process.cwd(),'packages/plugin-ops-ui/client')
+  const otCss=readFileSync(join(clientDir,'ops-data-table.css'),'utf8')
+  const otBlock=otCss.match(/\.ck-ot-scroll\s*\{[^}]*\}/)?.[0]??''
+  expect(otBlock).toContain('overscroll-behavior-x: contain;')
+  expect(otBlock).toContain('overscroll-behavior-y: auto;')
+  expect(otBlock).not.toMatch(/overscroll-behavior\s*:\s*contain/)
+
+  const tdCss=readFileSync(join(clientDir,'task-detail/task-detail.css'),'utf8')
+  expect(tdCss).toContain('.ck-td-scroll-body:has(> .ck-ot-wrap:only-child)')
+  expect(tdCss).toContain('.ck-td-fullscreen-scroll:has(> .ck-ot-wrap:only-child)')
+
+  const allowlist=[
+   'cluskit-dock-body',
+   'cluskit-business-modal-content',
+   'cluskit-sk-body',
+   'ckm-dialog',
+   'cluskit-tpl-modal-body',
+   'cluskit-chart-viewport',
+  ]
+  const walkCss=(dir:string):string[]=>{
+   const out:string[]=[]
+   for(const ent of readdirSync(dir,{withFileTypes:true})){
+    const full=join(dir,ent.name)
+    if(ent.isDirectory())out.push(...walkCss(full))
+    else if(ent.name.endsWith('.css'))out.push(full)
+   }
+   return out
+  }
+  const violations:string[]=[]
+  for(const file of walkCss(clientDir)){
+   const css=readFileSync(file,'utf8')
+   for(const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+    const selector=(match[1]??'').trim()
+    const body=match[2]??''
+    if(/overscroll-behavior(?:-y)?\s*:\s*contain\b/.test(body)){
+     const allowed=allowlist.some(cls=>selector.includes(cls))
+     if(!allowed)violations.push(`${file.slice(clientDir.length+1)}: ${selector}`)
+    }
+   }
+  }
+  expect(violations).toEqual([])
+ })
+
+ it('preserves 系统内核 column and appends 操作 column when asset table omits 操作',async()=>{
+  const {mount,root,createElement,act}=await setupDom()
+  const {AssetAnswerCard,parseAssetAnswerTable}=await import('../packages/plugin-ops-ui/client/assistant-bubbles.tsx')
+  const mdLines=[
+   '| 节点 | 生命周期 | 健康 | 带内 IP | 带外 IP | CPU | 内存 | 系统内核 |',
+   '| --- | --- | --- | --- | --- | --- | --- | --- |',
+   '| @p2c0 | 待调试 | 未知 | 172.20.2.131 | 缺带外 | Hygon C86-4G/H | 755.1 GiB | 6.6.0-32.7.v2505 |',
+  ].join('\n')
+  const parsed=parseAssetAnswerTable(mdLines)!
+  expect(parsed).toBeTruthy()
+  expect(parsed.header).toEqual(['节点','生命周期','健康','带内 IP','带外 IP','CPU','内存','系统内核'])
+
+  try{
+   await act(async()=>root.render(createElement(AssetAnswerCard,{table:parsed,sessionId:'s1'})))
+   const ths=[...mount.querySelectorAll('thead th')].map(el=>el.textContent)
+   expect(ths).toEqual(['节点','生命周期','健康','带内 IP','带外 IP','CPU','内存','系统内核','操作'])
+   const tds=[...mount.querySelectorAll('tbody tr td')] as Element[]
+   expect(tds[7]?.textContent).toBe('6.6.0-32.7.v2505')
+   const btns=Array.from(tds[8]!.getElementsByTagName('button')).map(b=>b.getAttribute('aria-label'))
+   expect(btns).toEqual(['查看资产详情','实时检查'])
+  }finally{
+   await act(async()=>root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+
+ it('computes dynamic A2UI max-height and enforces nowrap action bars + dynamic card caps',async()=>{
+  const {computeA2uiCardMaxHeight}=await import('../packages/plugin-ops-ui/client/assistant-bubbles.tsx')
+  expect(computeA2uiCardMaxHeight(800,140)).toBe(628)
+  expect(computeA2uiCardMaxHeight(800,300)).toBe(468)
+  expect(computeA2uiCardMaxHeight(320,200)).toBe(220)
+  expect(computeA2uiCardMaxHeight(800,140,40)).toBe(620)
+
+  const clientDir=join(process.cwd(),'packages/plugin-ops-ui/client')
+  const otCss=readFileSync(join(clientDir,'ops-data-table.css'),'utf8')
+  expect(otCss).toMatch(/\.ck-ot-table td \.cluskit-icon-bar,\s*\.ck-ot-table td \.ck-ot-actions\s*\{[^}]*flex-wrap:\s*nowrap;/)
+
+  const bubbleCss=readFileSync(join(clientDir,'assistant-bubbles.css'),'utf8')
+  expect(bubbleCss).toContain('max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));')
+  expect(bubbleCss).toContain('.cluskit-asset-answer-card > .ck-ot-wrap')
+
+  const bizCss=readFileSync(join(clientDir,'biz-cards.css'),'utf8')
+  expect(bizCss).toContain('max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));')
+  expect(bizCss).toContain('.cluskit-a2ui-card:not([data-cluskit-surface])')
+  expect(bizCss).toContain('max-height: max(220px, calc(var(--cluskit-a2ui-max-height, 420px) - 180px));')
+  expect(bizCss).toMatch(/\.cluskit-resource-ledger \.cluskit-icon-bar\s*\{[^}]*flex-wrap:\s*nowrap;/)
+
+  const schedTsx=readFileSync(join(clientDir,'dual-mode-schedule-panel.tsx'),'utf8')
+  const actionCol=schedTsx.match(/key:'actions'[^\n]+/)?.[0]??''
+  expect(actionCol).toContain('className="ck-ot-actions"')
+  expect(actionCol).not.toContain("flexWrap:'wrap'")
  })
 })

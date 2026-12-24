@@ -1,5 +1,7 @@
 import {useCallback,useEffect,useState} from 'react'
 import {Button,Checkbox,Input,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsTextArea} from './ops-content-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {TriggerScheduleEditor} from './trigger-schedule-editor.tsx'
 import {formatTriggerPreview,type TriggerSpec} from '../../plugin-ops-store/src/cron-utils.ts'
@@ -228,7 +230,7 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
   {key:'auth',header:'认证状态',render:r=>authBadge(r)},
   {key:'lastRun',header:'最近运行',render:r=>r.lastRunStatus??'尚未运行'},
   {key:'enabled',header:'状态',align:'center',fit:true,render:r=><Switch checked={r.enabled} disabled={Boolean(disabled)} label={`启用 ${r.name}`} onChange={v=>void toggle(r.scheduleId,v)}/>},
-  {key:'actions',header:'操作',align:'center',fit:true,render:r=><div style={{display:'flex',gap:4,flexWrap:'wrap',justifyContent:'center'}}>
+  {key:'actions',header:'操作',align:'center',fit:true,render:r=><div className="ck-ot-actions">
    {r.pausedReason==='schema_drift'
     ?<Button size="sm" variant="outline" onClick={()=>void fallbackToAi(r.scheduleId)}>AI 适配</Button>
     :<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void dryRun(r.scheduleId)}>试跑</Button>}
@@ -276,7 +278,7 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
      </label>
      <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <span>任务指令（Prompt · 运行时实时读取已选 MCP Schema 动态拼参）</span>
-      <textarea rows={3} value={prompt} onChange={e=>setPrompt(e.target.value)} style={{borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:8,fontSize:12}}/>
+      <OpsTextArea rows={3} value={prompt} onChange={e=>setPrompt(e.target.value)} style={{fontSize:12}}/>
      </label>
      <div style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
@@ -290,19 +292,19 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
        })}
       </div>
      </div>
-     <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:12}}>
-      <label style={{display:'flex',gap:4,alignItems:'center'}}><input type="radio" checked={permissionMode==='readonly'} onChange={()=>setPermissionMode('readonly')}/>仅只读（默认 · 写操作弹审批卡）</label>
-      <label style={{display:'flex',gap:4,alignItems:'center'}}><input type="radio" checked={permissionMode==='auto_execute'} onChange={()=>setPermissionMode('auto_execute')}/>自动执行（免确认 · 独立白名单）</label>
+     <div style={{display:'flex',gap:8,flexWrap:'wrap',fontSize:12}}>
+      <Button type="button" size="sm" variant={permissionMode==='readonly'?'primary':'outline'} onClick={()=>setPermissionMode('readonly')}>仅只读（默认 · 写操作弹审批卡）</Button>
+      <Button type="button" size="sm" variant={permissionMode==='auto_execute'?'primary':'outline'} onClick={()=>setPermissionMode('auto_execute')}>自动执行（免确认 · 独立白名单）</Button>
      </div>
      {permissionMode==='auto_execute'&&<div style={{display:'flex',flexDirection:'column',gap:6,padding:8,borderRadius:6,background:'rgba(245,158,11,0.08)',fontSize:12}}>
       <Input value={allowedWriteToolsText} onChange={e=>setAllowedWriteToolsText(e.target.value)} placeholder="允许写工具白名单（逗号分隔）"/>
       <Checkbox label="我确认该定时任务可在无人值守时免确认调用上述白名单写工具" checked={riskAck} onChange={setRiskAck}/>
      </div>}
-     <div style={{display:'flex',gap:10,flexWrap:'wrap',fontSize:12}}>
+     <div style={{display:'flex',gap:6,flexWrap:'wrap',fontSize:12,alignItems:'center'}}>
       <span>目标节点认证方式：</span>
-      <label><input type="radio" checked={authStrategy==='ledger_or_keyless'} onChange={()=>setAuthStrategy('ledger_or_keyless')}/>沿用台账 / 免密</label>
-      <label><input type="radio" checked={authStrategy==='specific_cred'} onChange={()=>setAuthStrategy('specific_cred')}/>指定加密凭据</label>
-      <label><input type="radio" checked={authStrategy==='runtime_prompt'} onChange={()=>setAuthStrategy('runtime_prompt')}/>运行时交互补录</label>
+      <Button type="button" size="sm" variant={authStrategy==='ledger_or_keyless'?'primary':'outline'} onClick={()=>setAuthStrategy('ledger_or_keyless')}>沿用台账 / 免密</Button>
+      <Button type="button" size="sm" variant={authStrategy==='specific_cred'?'primary':'outline'} onClick={()=>setAuthStrategy('specific_cred')}>指定加密凭据</Button>
+      <Button type="button" size="sm" variant={authStrategy==='runtime_prompt'?'primary':'outline'} onClick={()=>setAuthStrategy('runtime_prompt')}>运行时交互补录</Button>
      </div>
     </>:<>
      <div style={{fontSize:11,padding:'6px 8px',borderRadius:6,background:'rgba(37,99,235,0.06)',color:'#1d4ed8'}}>
@@ -315,17 +317,17 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,fontSize:12}}>
       <label style={{display:'flex',flexDirection:'column',gap:4}}>
        <span>1. MCP 来源</span>
-       <select value={toolConnId} onChange={e=>{setToolConnId(e.target.value);setToolName('')}} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-        <option value="">请选择已启用 MCP…</option>
-        {healthyMcps.map(c=><option key={c.connectionId} value={c.connectionId}>{c.name}（只读 {c.tools.filter(t=>t.readOnlyHint).length}）</option>)}
-       </select>
+       <DshSelect label="MCP 来源" value={toolConnId} onChange={v=>{setToolConnId(v);setToolName('')}} options={[
+        {value:'',label:'请选择已启用 MCP…'},
+        ...healthyMcps.map(c=>({value:c.connectionId,label:`${c.name}（只读 ${c.tools.filter(t=>t.readOnlyHint).length}）`})),
+       ]}/>
       </label>
       <label style={{display:'flex',flexDirection:'column',gap:4}}>
        <span>2. 选择工具（tools/list）</span>
-       <select value={toolName} onChange={e=>setToolName(e.target.value)} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-        <option value="">请选择工具…</option>
-        {availableTools.map(t=><option key={t.toolName} value={t.toolName}>{t.toolName}{t.readOnlyHint?'':' [写]'}</option>)}
-       </select>
+       <DshSelect label="选择工具" value={toolName} onChange={setToolName} options={[
+        {value:'',label:'请选择工具…'},
+        ...availableTools.map(t=>({value:t.toolName,label:`${t.toolName}${t.readOnlyHint?'':' [写]'}`})),
+       ]}/>
       </label>
      </div>
      <div style={{display:'flex',flexDirection:'column',gap:6,fontSize:12}}>
@@ -339,7 +341,7 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
       {(()=>{
        const parsedSchema=schemaPropsOf(selectedToolMeta?.inputSchema)
        if(!parsedSchema||showRawJson){
-        return <textarea rows={3} value={toolArgsJson} onChange={e=>setToolArgsJson(e.target.value)} style={{borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:8,fontFamily:'monospace',fontSize:12}}/>
+        return <OpsTextArea rows={3} value={toolArgsJson} onChange={e=>setToolArgsJson(e.target.value)} style={{fontFamily:'monospace',fontSize:12}}/>
        }
        let currentObj:Record<string,unknown>={}
        try{currentObj=JSON.parse(toolArgsJson||'{}') as Record<string,unknown>}catch{currentObj={}}
@@ -379,25 +381,23 @@ export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:
      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:8,fontSize:12}}>
       <label style={{display:'flex',flexDirection:'column',gap:4}}>
        <span>4. 结果解析策略</span>
-       <select value={resultStrategy} onChange={e=>setResultStrategy(e.target.value as typeof resultStrategy)} style={{height:30,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 6px'}}>
-        <option value="native">Cluskit2 原生契约解析</option>
-        <option value="jsonpath">JSONPath 状态提取</option>
-        <option value="raw">仅留存原始回执</option>
-       </select>
+       <DshSelect label="结果解析策略" value={resultStrategy} onChange={v=>setResultStrategy(v as typeof resultStrategy)} options={[
+        {value:'native',label:'Cluskit2 原生契约解析'},
+        {value:'jsonpath',label:'JSONPath 状态提取'},
+        {value:'raw',label:'仅留存原始回执'},
+       ]}/>
       </label>
       <label style={{display:'flex',flexDirection:'column',gap:4}}>
        <span>认证失败熔断</span>
-       <select value={authThreshold} onChange={e=>setAuthThreshold(Number(e.target.value))} style={{height:30,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 6px'}}>
-        <option value={1}>1 次失败即暂停（推荐）</option>
-        <option value={2}>连续 2 次失败后暂停</option>
-        <option value={3}>连续 3 次失败后暂停</option>
-       </select>
+       <DshSelect label="认证失败熔断" value={String(authThreshold)} onChange={v=>setAuthThreshold(Number(v))} options={[
+        {value:'1',label:'1 次失败即暂停（推荐）'},
+        {value:'2',label:'连续 2 次失败后暂停'},
+        {value:'3',label:'连续 3 次失败后暂停'},
+       ]}/>
       </label>
       <label style={{display:'flex',flexDirection:'column',gap:4}}>
        <span>并发上限</span>
-       <select value={maxConcurrency} onChange={e=>setMaxConcurrency(Number(e.target.value))} style={{height:30,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 6px'}}>
-        {[4,8,16,32,64].map(n=><option key={n} value={n}>{n} 节点{n===16?'（默认）':''}</option>)}
-       </select>
+       <DshSelect label="并发上限" value={String(maxConcurrency)} onChange={v=>setMaxConcurrency(Number(v))} options={[4,8,16,32,64].map(n=>({value:String(n),label:`${n} 节点${n===16?'（默认）':''}`}))}/>
       </label>
      </div>
      {resultStrategy==='jsonpath'&&<Input value={jsonPathExpr} onChange={e=>setJsonPathExpr(e.target.value)} placeholder="JSONPath，例如 $.status"/>}

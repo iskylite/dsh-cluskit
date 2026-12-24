@@ -238,7 +238,7 @@ describe('table adaptive layout, pagination, natural sort, merged stepper, and i
   const localStopFile=readFileSync(join(clientDir,'local-stop.ts'),'utf8')
   const svg27=readFileSync(join(rootDir,'docs','UI_V2','12-rightbar-general-task-and-watchdog-diagnostics.svg'),'utf8')
   const svg30=readFileSync(join(rootDir,'docs','UI_V2','11-rightbar-task-detail-waiting-answer.svg'),'utf8')
-  expect(bubbles).toContain('bubbleTaskId&&<Button')
+  expect(bubbles).toContain('bubbleTaskId&&<Tooltip')
   expect(dockPages).not.toContain('看投影 ›')
   expect(dockPages).not.toContain('停止任务')
   expect(dockPages).not.toContain('确认停止')

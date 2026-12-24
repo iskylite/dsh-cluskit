@@ -9,8 +9,10 @@ if(!['large','retry','blocked'].includes(scenario)||!home||process.env.DSH_HOME!
 const dsh=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
 const base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name,req=base)=>import(pathToFileURL(req.resolve(name)).href)
+import {readFileSync} from 'node:fs'
+const expectedPin=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).dependencies['@deepseek-ai/dsh']
 const pin=dsh('./package.json').version
-if(pin!=='0.3.0-rc.2')throw Error('Unexpected host version '+pin)
+if(pin!==expectedPin)throw Error(`Unexpected host version ${pin} (expected ${expectedPin})`)
 const {Context}=await load('@deepseek-ai/cordis',dsh),llm=await load('@deepseek-ai/dsh-llm')
 const ctx=new Context(),provider='reclaim-loopback',model='isolated',id='reclaim-private',tool='bulk_result'
 const sourceSecret='RAW-ONLY-TAIL'

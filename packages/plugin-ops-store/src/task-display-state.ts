@@ -197,6 +197,11 @@ function readWatchdogAlert(d:Sql,taskId:string):WatchdogAlertView|null{
  if(!tableExists(d,'watchdog_events'))return null
  const w=d.prepare(`SELECT * FROM watchdog_events WHERE task_id=? AND resolved_at IS NULL AND kind IN ('stalled','repetitive_loop') ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(taskId)
  if(!w)return null
+ // Guard against stale alert_only rows whose associated run has already yielded or ended.
+ if(w.action_taken==='alert_only'&&w.run_id){
+  const run=d.prepare('SELECT state FROM task_runs WHERE run_id=?').get(String(w.run_id))
+  if(run&&!['queued','running','result_pending'].includes(String(run.state)))return null
+ }
  return {
   eventId:String(w.event_id),
   kind:w.kind as WatchdogAlertView['kind'],
@@ -237,7 +242,7 @@ function readPendingAction(d:Sql,t:Row,domain:TaskDomain):PendingActionDescripto
  // Reconciliation required (unknown remote operation)
  const unknownOp=d.prepare("SELECT operation_id FROM ops_operations WHERE task_id=? AND effect_state='unknown' ORDER BY updated_at DESC LIMIT 1").get(taskId)
  if(unknownOp){
-  return {kind:'reconcile',idempotencyKey:`reconcile:${taskId}:${String(unknownOp.operation_id)}`,label:'核对控制面与持锁'}
+  return {kind:'reconcile',idempotencyKey:`reconcile:${taskId}:${String(unknownOp.operation_id)}`,label:'重新查询远端状态'}
  }
  // Pending cross-domain task proposal (takes focus priority over duplicate fallback questions)
  if(status!=='cancelled'&&status!=='completed'&&tableExists(d,'assistant_settings')){
@@ -404,7 +409,7 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
    answer:{status:'waiting_answer',text:'待补充答复'},
    delivery:{status:'waiting_delivery',text:'待交付验收'},
    manual_repair:{status:'waiting_manual_repair',text:'待人工修复'},
-   reconcile:{status:'interrupted',text:'待对账核实'},
+   reconcile:{status:'interrupted',text:'待确认远端状态'},
   }
   const m=map[pendingAction.kind]
   return {taskId,domain,status:m.status,badgeText:m.text,tone:m.status==='interrupted'?'red':'amber',summary:latestSummary,pendingAction,watchdogAlert,diagnostic,reconciled:false}
@@ -428,11 +433,34 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
     ?{taskId,domain,status:'running',badgeText:'执行中',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
     :{taskId,domain,status:'failed',badgeText:'执行失败',tone:'red',summary:diagnostic?.summary||latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
   }
+  if(reason==='reconciliation_required'){
+   return {taskId,domain,status:'interrupted',badgeText:'待确认远端状态',tone:'red',summary:diagnostic?.summary||latestSummary,pendingAction:{kind:'reconcile',idempotencyKey:`reconcile:${taskId}`,label:'重新查询远端状态'},watchdogAlert,diagnostic,reconciled:false}
+  }
+  if(reason==='external_operation_running'){
+   return {taskId,domain,status:'running',badgeText:'后台作业执行中',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+  }
+  if(reason==='waiting_dependencies'){
+   return {taskId,domain,status:'running',badgeText:'等待依赖任务',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+  }
+  if(reason==='waiting_time'){
+   return {taskId,domain,status:'running',badgeText:'等待预定时间',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+  }
+  const openWaits=tableExists(d,'run_wait_members')&&tableExists(d,'run_wait_groups')&&tableExists(d,'task_runs')
+   ?d.prepare(`SELECT w.kind FROM run_wait_members w
+     JOIN run_wait_groups g ON g.group_id=w.group_id
+     JOIN task_runs r ON r.run_id=g.origin_run_id
+     WHERE r.task_id=? AND g.closed_at IS NULL AND w.state='open'`).all(taskId)
+   :[]
+  if(openWaits.length>0&&!openWaits.some(w=>w.kind==='user_input')){
+   if(openWaits.some(w=>w.kind==='external_operation'))return {taskId,domain,status:'running',badgeText:'后台作业执行中',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+   if(openWaits.some(w=>w.kind==='dependency'))return {taskId,domain,status:'running',badgeText:'等待依赖任务',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+   if(openWaits.some(w=>w.kind==='time'))return {taskId,domain,status:'running',badgeText:'等待预定时间',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+  }
   return {taskId,domain,status:'waiting_answer',badgeText:'待补充答复',tone:'amber',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
  }
  if(rawStatus==='interrupted'){
   if(reason==='reconciliation_required'){
-   return {taskId,domain,status:'interrupted',badgeText:'待对账核实',tone:'red',summary:diagnostic?.summary||latestSummary,pendingAction:{kind:'reconcile',idempotencyKey:`reconcile:${taskId}`,label:'核对控制面'},watchdogAlert,diagnostic,reconciled:false}
+   return {taskId,domain,status:'interrupted',badgeText:'待确认远端状态',tone:'red',summary:diagnostic?.summary||latestSummary,pendingAction:{kind:'reconcile',idempotencyKey:`reconcile:${taskId}`,label:'重新查询远端状态'},watchdogAlert,diagnostic,reconciled:false}
   }
   if(reason==='waiting_dependencies'){
    return {taskId,domain,status:'interrupted',badgeText:'等待依赖',tone:'amber',summary:diagnostic?.summary||latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}

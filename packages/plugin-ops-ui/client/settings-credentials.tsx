@@ -1,5 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {Button,Checkbox,Input,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsTextArea} from './ops-content-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 
 export type VaultChannel='inband_ssh'|'outband_bmc'
@@ -133,7 +135,7 @@ export function LocalCredentialVault({call}:LocalCredentialVaultProps){
   {key:'username',header:'用户名',render:r=><code>{r.username}</code>},
   {key:'status',header:'状态',render:r=><Tag tone={r.status==='ok'?'success':'danger'}>{r.status==='ok'?'正常':'认证失败已熔断'}</Tag>},
   {key:'scope',header:'绑定范围',render:r=><span>{r.scope.label||r.scope.refs.join(', ')||'未绑定'}</span>},
-  {key:'actions',header:'操作',render:r=><div style={{display:'flex',gap:4,flexWrap:'wrap'}}>
+  {key:'actions',header:'操作',fit:true,render:r=><div className="ck-ot-actions">
    <Button size="sm" variant="ghost" onClick={()=>openEdit(r)}>{r.status==='auth_failed'?'更新密码并恢复':'改密'}</Button>
    <Button size="sm" variant="ghost" disabled={busy} onClick={()=>void remove(r.credId)}>删除</Button>
   </div>},
@@ -168,18 +170,17 @@ export function LocalCredentialVault({call}:LocalCredentialVaultProps){
     <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
      <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <span>通道</span>
-      <select value={channel} onChange={e=>handleChannelChange(e.target.value as VaultChannel)} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-       <option value="inband_ssh">带内 SSH</option>
-       <option value="outband_bmc">带外 BMC（Redfish / IPMI）</option>
-      </select>
+      <DshSelect label="通道" value={channel} onChange={v=>handleChannelChange(v as VaultChannel)} options={[
+       {value:'inband_ssh',label:'带内 SSH'},
+       {value:'outband_bmc',label:'带外 BMC（Redfish / IPMI）'},
+      ]}/>
      </label>
      <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <span>认证方式</span>
-      <select value={authType} onChange={e=>setAuthType(e.target.value as VaultAuthType)} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-       <option value="password">账号密码</option>
-       {channel==='inband_ssh'&&<option value="private_key">SSH 私钥</option>}
-       {channel==='inband_ssh'&&<option value="keyless">SSH 免密</option>}
-      </select>
+      <DshSelect label="认证方式" value={authType} onChange={v=>setAuthType(v as VaultAuthType)} options={[
+       {value:'password',label:'账号密码'},
+       ...(channel==='inband_ssh'?[{value:'private_key' as const,label:'SSH 私钥'},{value:'keyless' as const,label:'SSH 免密'}]:[]),
+      ]}/>
      </label>
     </div>
     <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
@@ -189,22 +190,22 @@ export function LocalCredentialVault({call}:LocalCredentialVaultProps){
     {authType!=='keyless'&&<label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
      <span>{authType==='private_key'?'SSH 私钥（非受控 DOM · 提交即加密）':'密码（非受控 DOM · 提交即加密 · 不进 React State）'}</span>
      {authType==='private_key'
-      ?<textarea name="vaultSecret" data-secret autoComplete="off" spellCheck={false} rows={4} style={{borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:8,fontFamily:'monospace',fontSize:12}} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"/>
-      :<input name="vaultSecret" type="password" data-secret autoComplete="new-password" style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}} placeholder={editing?'留空保留原加密凭据':'输入目标账号密码'}/>}
+      ?<OpsTextArea name="vaultSecret" data-secret autoComplete="off" spellCheck={false} rows={4} style={{fontFamily:'monospace',fontSize:12}} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"/>
+      :<Input name="vaultSecret" type="password" data-secret autoComplete="new-password" placeholder={editing?'留空保留原加密凭据':'输入目标账号密码'}/>}
     </label>}
     {authType==='private_key'&&<label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
      <span>私钥口令（Passphrase，可选）</span>
-     <input name="vaultPassphrase" type="password" data-secret autoComplete="new-password" style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}/>
+     <Input name="vaultPassphrase" type="password" data-secret autoComplete="new-password"/>
     </label>}
     <div style={{display:'grid',gridTemplateColumns:'140px 1fr',gap:8}}>
      <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <span>绑定作用域</span>
-      <select value={scopeKind} onChange={e=>setScopeKind(e.target.value as typeof scopeKind)} style={{height:32,borderRadius:6,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 8px'}}>
-       <option value="cluster">Cluster 默认根</option>
-       <option value="pod">POD</option>
-       <option value="rack">Rack</option>
-       <option value="nodeset">指定节点集</option>
-      </select>
+      <DshSelect label="绑定作用域" value={scopeKind} onChange={v=>setScopeKind(v as typeof scopeKind)} options={[
+       {value:'cluster',label:'Cluster 默认根'},
+       {value:'pod',label:'POD'},
+       {value:'rack',label:'Rack'},
+       {value:'nodeset',label:'指定节点集'},
+      ]}/>
      </label>
      <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:12}}>
       <span>作用域对象引用（防跨主机误发）</span>

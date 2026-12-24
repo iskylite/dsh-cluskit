@@ -116,6 +116,13 @@
   overflow: auto;
   min-inline-size: 0;
 }
+.ck-td-scroll-body:has(> .ck-ot-wrap:only-child) {
+  max-height: none;
+  overflow: visible;
+}
+.ck-td-scroll-body > .ck-ot-wrap:only-child > .ck-ot-scroll {
+  max-height: 260px;
+}
 [role="dialog"].ck-td-fullscreen-modal {
   width: min(960px, calc(100vw - 48px));
   max-width: none;
@@ -155,6 +162,19 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+.ck-td-fullscreen-scroll:has(> .ck-ot-wrap:only-child) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ck-td-fullscreen-scroll > .ck-ot-wrap:only-child {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ck-td-fullscreen-scroll > .ck-ot-wrap:only-child > .ck-ot-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .ck-td-fullscreen-pagination {
   flex: 0 0 auto;

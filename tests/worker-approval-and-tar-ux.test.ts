@@ -22,10 +22,10 @@ describe('tar -xOf read-only classification',()=>{
 describe('worker destructive approval passthrough & prompt hygiene',()=>{
  it('allows destructive MCP writes after affirmative answer while keeping delivery_signoff blocked',()=>{
   const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/src/assistant-workers.ts'),'utf8')
-  expect(src).toContain("if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&hasAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision))return undefined")
+  expect(src).toContain("if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&consumeAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision,{")
   expect(src).not.toContain("kindForAsk!=='destructive'&&hasAnsweredQuestionApproval")
   expect(src).toContain('该操作不可通过后台 Worker 的 assistant_worker_question 放行')
-  expect(src).toContain('后台 Worker 写/压测操作需在主对话区确认，请先调用 assistant_worker_question')
+  expect(src).toContain('后台 Worker 写/压测操作需在主对话区逐次确认，请先调用 assistant_worker_question')
   expect(src).toContain('actions.available=false / work_mandate_unavailable 仅控制语义动作提案工具')
   expect(src).toContain('仅接受 inputs 中的用户输入 inputId（不接受 run-start: 等触发器 ID）')
  })

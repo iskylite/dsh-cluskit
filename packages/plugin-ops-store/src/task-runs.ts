@@ -9,6 +9,7 @@ import type {OpsDatabase,Row,Sql} from './db.ts'
 import {assertRuntimeOwner,type RuntimeOwner} from './runtime-owner.ts'
 import {stoppedLocalWaitsIn,childSuccessorCurrentIn,previewChildIn,type ChildWaitSelection,parkChildIn,childEvidenceIn,childConfirmationIn,bindChildIn,type ChildConfirmation,type ChildWaitRequest,createWaitsIn,validateWaitsIn,satisfyGroupIn,type RuntimeWaitSpec} from './run-waits.ts'
 import {SourceSubscriptions,type SourceInputRef} from './source-subscriptions.ts'
+import {MCP_JOB_REF_PREFIX,mcpJobWaitOutcomeIn} from './mcp-jobs.ts'
 
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface RunRef {runId:string;assignmentId:string;taskId:string;executionSessionId:string;fence:number;generation:number;contractRevision:number;controlRevision:number;ownerEpoch:string}
@@ -41,16 +42,92 @@ export function taskCompletionPolicy(_input:{business?:BusinessIntent|null;title
 const NON_EXECUTION_REPORT_RE=/(?:未调用远端|无法读取|未执行(?:远端|任何|工具)|未实际调用|无法直接读取|未进行远端探测|无法连接|尚未调用|没有可用.{0,12}(?:工具|MCP)|未能(?:获取|读取|查询)远端|not\s+executed|tool(?:s)?\s+unavailable)/iu
 const REMOTE_VERIFICATION_INTENT_RE=/(?:远端|实时|磁盘|内存|CPU|GPU|DCU|IB|InfiniBand|NCCL|NHC|巡检|体检|进程|负载|健康|日志|容器|节点状态|在线|连通|ping|ssh|mcp|挂载|带宽|延迟|端口|服务状态|运行状态|指标)/iu
 const LOCAL_ONLY_FACTS_RE=/^(?:只读)?(?:查询|核对|查看|总结|整理).{0,24}(?:本地台账|已接入.{0,8}MCP|Skill|模型策略|权限策略|任务摘要|资产信息)$/u
+export interface ExternalWaitOutcome {
+ settled:boolean
+ outcome:'succeeded'|'failed'|'unknown'
+ reason?:string
+ summary?:Record<string,unknown>
+}
+function resolveExternalWaitOutcomeIn(d:Sql,targetRef:string,targetVersion:number):ExternalWaitOutcome|null{
+ if(targetRef.startsWith(MCP_JOB_REF_PREFIX))return mcpJobWaitOutcomeIn(d,targetRef,targetVersion)
+ const leaseId=targetRef.startsWith('discovery_lease:')?targetRef.slice('discovery_lease:'.length):targetRef
+ const lease=d.prepare('SELECT lease_id,settled_at,outcome_unknown,coverage FROM discovery_scan_leases WHERE lease_id=?').get(leaseId)
+ if(lease){
+  if(lease.settled_at===null)return {settled:false,outcome:'unknown'}
+  const occ=d.prepare('SELECT status,reason,observation_count FROM discovery_occurrences WHERE lease_id=? ORDER BY rowid DESC LIMIT 1').get(leaseId)
+  const outcomeUnknown=Number(lease.outcome_unknown)
+  if(outcomeUnknown!==0||occ?.status==='failed'){
+   return {
+    settled:true,
+    outcome:outcomeUnknown!==0?'unknown':'failed',
+    reason:String(occ?.reason??'outcome_unknown'),
+    summary:{
+     leaseId,
+     occurrenceStatus:occ?.status??null,
+     reason:occ?.reason??null,
+     observationCount:Number(occ?.observation_count??0),
+     outcomeUnknown,
+    },
+   }
+  }
+  return {
+   settled:true,
+   outcome:'succeeded',
+   reason:String(occ?.reason??'completed'),
+   summary:{
+    leaseId,
+    occurrenceStatus:occ?.status??'completed',
+    reason:occ?.reason??null,
+    observationCount:Number(occ?.observation_count??0),
+    coverage:lease.coverage??null,
+   },
+  }
+ }
+ const proof=d.prepare(`SELECT o.effect_state,r.outcome,w.close_reason FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id
+  JOIN ops_operation_bindings b ON b.operation_id=o.operation_id JOIN ops_effect_receipts r ON r.operation_id=o.operation_id
+  WHERE w.wait_id=? AND w.closed_at IS NOT NULL AND w.version=?+1
+  AND r.provider_id=o.provider_id AND r.request_key=o.request_key AND r.remote_job_id=o.remote_job_id AND r.generation=o.generation
+  AND r.remote_exit_verified=1 AND r.remote_execution_state='EXITED' AND length(r.remote_exit_generation)=32
+  AND ((o.effect_state='completed' AND r.outcome='completed' AND w.close_reason='remote_exit_completed')
+    OR (o.effect_state='failed' AND r.outcome IN ('failed','cancelled') AND w.close_reason IN ('remote_exit_failed','remote_exit_cancelled')))
+  ORDER BY r.received_at DESC LIMIT 1`).get(targetRef,targetVersion)
+ if(!proof)return {settled:false,outcome:'unknown'}
+ return {
+  settled:true,
+  outcome:proof.outcome==='completed'?'succeeded':'failed',
+  reason:String(proof.close_reason??proof.outcome),
+  summary:{effectState:proof.effect_state,outcome:proof.outcome},
+ }
+}
 function hasRealExecutionEvidenceIn(d:Sql,taskId:string,runId:string,startedAt:unknown,now:number,report:WorkerReport){
- if(Array.isArray(report.evidenceRefs)&&report.evidenceRefs.length>0)return true
+ if(Array.isArray(report.evidenceRefs)&&report.evidenceRefs.length>0){
+  const hasValidRef=report.evidenceRefs.some(ref=>{
+   if(typeof ref!=='string'||!ref.trim())return false
+   if(ref.startsWith('discovery:')||ref.startsWith('discovery_lease:')){
+    const leaseId=ref.startsWith('discovery_lease:')?ref.slice('discovery_lease:'.length):ref.slice('discovery:'.length)
+    const lease=d.prepare('SELECT settled_at,outcome_unknown FROM discovery_scan_leases WHERE lease_id=?').get(leaseId)
+    if(!lease||lease.settled_at===null||Number(lease.outcome_unknown)!==0)return false
+    const occ=d.prepare('SELECT status FROM discovery_occurrences WHERE lease_id=? ORDER BY rowid DESC LIMIT 1').get(leaseId)
+    return occ?String(occ.status)!=='failed':true
+   }
+   return true
+  })
+  if(hasValidRef)return true
+ }
  const since=typeof startedAt==='number'&&Number.isFinite(startedAt)?startedAt:0
  const callRow=d.prepare(`SELECT 1 FROM mcp_connection_calls c
   JOIN run_assignments a ON a.execution_session_id=c.session_id
-  WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=? LIMIT 1`).get(runId,since,now)
+  WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=?
+   AND c.status='ok' AND c.outcome_unknown=0 LIMIT 1`).get(runId,since,now)
  if(callRow)return true
- const discoveryLease=d.prepare("SELECT 1 FROM discovery_scan_leases WHERE plan_id=? LIMIT 1").get('once:'+taskId)
+ const discoveryLease=d.prepare(`SELECT 1 FROM discovery_scan_leases
+  WHERE plan_id=? AND settled_at IS NOT NULL AND outcome_unknown=0
+   AND NOT EXISTS(SELECT 1 FROM discovery_occurrences o WHERE o.lease_id=discovery_scan_leases.lease_id AND o.status='failed')
+   AND (EXISTS(SELECT 1 FROM discovery_occurrences o WHERE o.lease_id=discovery_scan_leases.lease_id AND o.status='completed')
+     OR EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=discovery_scan_leases.lease_id))
+  LIMIT 1`).get('once:'+taskId)
  if(discoveryLease)return true
- const execEvent=d.prepare(`SELECT 1 FROM ops_operations o WHERE o.task_id=? LIMIT 1`).get(taskId)
+ const execEvent=d.prepare("SELECT 1 FROM ops_operations o WHERE o.task_id=? AND o.effect_state='completed' LIMIT 1").get(taskId)
  return !!execEvent
 }
 function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,now:number,report:WorkerReport):string|undefined{
@@ -73,6 +150,29 @@ function autoCompleteBlockReasonIn(d:Sql,taskId:string,runId:string):'reconcilia
  if(d.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending'").get(taskId))return 'input_required'
  if(d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND run_id<>? AND state IN ('queued','running','result_pending','waiting') LIMIT 1").get(taskId,runId))return 'running'
  if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return 'running'
+ const latestLease=d.prepare("SELECT lease_id,settled_at,outcome_unknown FROM discovery_scan_leases WHERE plan_id=? ORDER BY rowid DESC LIMIT 1").get('once:'+taskId)
+ if(latestLease){
+  if(latestLease.settled_at===null)return 'running'
+  if(Number(latestLease.outcome_unknown)!==0)return 'reconciliation_required'
+  const occ=d.prepare('SELECT status FROM discovery_occurrences WHERE lease_id=? ORDER BY rowid DESC LIMIT 1').get(String(latestLease.lease_id))
+  if(occ&&String(occ.status)==='failed')return 'reconciliation_required'
+ }
+ const failedWait=d.prepare(`SELECT 1 FROM run_wait_members w
+  JOIN run_wait_groups g ON g.group_id=w.group_id
+  JOIN task_runs r ON r.run_id=g.origin_run_id
+  JOIN tasks t ON t.id=r.task_id
+  WHERE r.task_id=? AND r.contract_revision=t.current_contract_revision
+   AND w.state IN ('failed','expired')
+   AND NOT EXISTS(
+    SELECT 1 FROM run_wait_members w2
+    JOIN run_wait_groups g2 ON g2.group_id=w2.group_id
+    JOIN task_runs r2 ON r2.run_id=g2.origin_run_id
+    WHERE r2.task_id=r.task_id AND r2.contract_revision=r.contract_revision
+     AND w2.kind=w.kind AND w2.target_ref=w.target_ref
+     AND w2.state='satisfied' AND w2.rowid>w.rowid
+   )
+  LIMIT 1`).get(taskId)
+ if(failedWait)return 'reconciliation_required'
  return null
 }
 export function hasPendingInteractiveCardIn(d:Sql,taskId:string,now=Date.now()):boolean{
@@ -91,6 +191,7 @@ export function hasPendingInteractiveCardIn(d:Sql,taskId:string,now=Date.now()):
    AND p.rowid=(SELECT max(q.rowid) FROM action_previews q WHERE q.review_id=r.review_id)
   LIMIT 1`).get(taskId,now))return true
  // 3. Pending cross-domain task proposal card (cluskit.task.proposal) matching assistant-router.ts
+ if(!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_settings'").get())return false
  const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
  if(typeof propRow?.value==='string'){
   try{
@@ -462,7 +563,8 @@ export class TaskRuntime {
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='input_required',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
     projectRunIn(d,String(r.task_id),'输入来源或经办权限已变化，本次未发送模型请求；原输入仍保留，请核对后恢复。',this.now());return
    }
-   const reuseSec=settingsIn(d).workerSessionReuseSec
+   const rawLimits=d.prepare('SELECT * FROM runtime_limits WHERE singleton=1').get()
+   const reuseSec=rawLimits&&Object.hasOwn(rawLimits,'worker_session_reuse_sec')?Number(rawLimits.worker_session_reuse_sec):0
    const reuseEligibleCauses=new Set(['wait_group','task_input','pending_inputs','source_input','control_resume','owner_rework'])
    let reusedSid:string|undefined
    if(reuseSec!==0&&reuseEligibleCauses.has(String(r.cause_kind))){
@@ -492,7 +594,29 @@ export class TaskRuntime {
    const frozenRef=refIn(d,d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(id)!),fresh=this.frozenInputsIn(d,frozenRef)
    const disposition=new Map(d.prepare('SELECT input_id,context_mode FROM run_inputs WHERE run_id=?').all(r.run_id!).map(x=>[String(x.input_id),String(x.context_mode)]))
    const answers=r.cause_kind==='wait_group'?d.prepare("SELECT q.question_id,q.answer FROM run_questions q JOIN run_wait_groups g ON g.origin_run_id=q.run_id WHERE g.group_id=? AND q.state='answered' ORDER BY q.answered_at,q.question_id LIMIT 8").all(r.cause_ref!):[]
-   const waitEvidence=r.cause_kind==='wait_group'?d.prepare('SELECT w.wait_id,w.kind,w.target_ref,w.target_version,w.state,(SELECT evidence_ref FROM run_wait_receipts e WHERE e.wait_id=w.wait_id ORDER BY received_at DESC LIMIT 1) AS evidence_ref FROM run_wait_members w WHERE w.group_id=? ORDER BY w.rowid LIMIT 9').all(r.cause_ref!):[]
+   let rawWaitEvidence=r.cause_kind==='wait_group'?d.prepare('SELECT w.wait_id,w.kind,w.target_ref,w.target_version,w.state,(SELECT evidence_ref FROM run_wait_receipts e WHERE e.wait_id=w.wait_id ORDER BY received_at DESC LIMIT 1) AS evidence_ref FROM run_wait_members w WHERE w.group_id=? ORDER BY w.rowid LIMIT 9').all(r.cause_ref!):[]
+   if(r.cause_kind==='control_resume'&&!rawWaitEvidence.length){
+    const failedGroup=d.prepare(`SELECT g.group_id FROM run_wait_groups g
+     JOIN task_runs prev ON prev.run_id=g.origin_run_id
+     WHERE prev.task_id=? AND g.closed_at IS NOT NULL
+      AND EXISTS(SELECT 1 FROM run_wait_members m WHERE m.group_id=g.group_id AND m.state IN ('failed','expired'))
+     ORDER BY g.closed_at DESC, g.rowid DESC LIMIT 1`).get(r.task_id!)
+    if(failedGroup?.group_id){
+     rawWaitEvidence=d.prepare('SELECT w.wait_id,w.kind,w.target_ref,w.target_version,w.state,(SELECT evidence_ref FROM run_wait_receipts e WHERE e.wait_id=w.wait_id ORDER BY received_at DESC LIMIT 1) AS evidence_ref FROM run_wait_members w WHERE w.group_id=? ORDER BY w.rowid LIMIT 9').all(String(failedGroup.group_id))
+    }
+   }
+   const waitEvidence:Record<string,unknown>[]=rawWaitEvidence.map((w):Record<string,unknown>=>{
+    const kind=String(w.kind),targetRef=String(w.target_ref),targetVersion=Number(w.target_version)
+    let outcomeSummary:Record<string,unknown>|undefined
+    if(kind==='external_operation'){
+     const resolved=resolveExternalWaitOutcomeIn(d,targetRef,targetVersion)
+     if(resolved)outcomeSummary={...resolved}
+    }else if(kind==='dependency'){
+     const dep=d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(targetRef)
+     if(dep)outcomeSummary={status:String(dep.status),statusReason:String(dep.status_reason)}
+    }
+    return outcomeSummary?{...w,outcomeSummary}:w
+   })
    const previousReport=d.prepare("SELECT z.result_id,z.body_json FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL AND z.kind<>'progress' ORDER BY z.rowid DESC LIMIT 1").get(r.task_id!)
    let ownerRework:{reportId:string;reportSha256:string;reason:string}|undefined
    if(r.cause_kind==='owner_rework'){
@@ -523,7 +647,20 @@ export class TaskRuntime {
    }catch{/* permission lookup is advisory metadata */}
    const hasApprovedAnswer=answers.length>0
    const versionPins=versionPinsIn(d,taskSession)
-   const buildContent=(checkpoints:unknown[])=>JSON.stringify({runId:r.run_id,purpose:'readonly_worker',...(sessionReused?{sessionReused:true}:{}),...(effectivePermissionMode?{effectivePermissionMode}:{}),...(hasApprovedAnswer?{hasApprovedAnswer}:{}),business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint,...(checkpoints.length>1?{checkpoints}:{}),...(sessionReused?{resumeHint:'已复用原 Worker 会话（保留前序完整对话与工具输出上下文），请直接基于用户最新答复/追问/恢复指令继续推进，严禁重复扫描已完成目标。'}:r.stage==='resume'&&(checkpoint!==null||previousReport)?{resumeHint:'已有阶段发现结果与检查点，请直接基于已有 checkpoints / previousReport 和用户答复继续推进，不要从头重复扫描已完成目标。'}:{}),modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
+   const hasExternalOrDepWait=waitEvidence.some(w=>w.kind==='external_operation'||w.kind==='dependency')
+   const hasFailedWait=waitEvidence.some(w=>w.state==='failed'||w.state==='expired')
+   const resumeHint=r.cause_kind==='control_resume'&&hasFailedWait
+    ?'本次为中断后恢复执行，waitEvidence 中附带了上一轮失败或超时的异步作业回执。请先核对真实失败原因（如 remoteJobId / reason / outcomeSummary），不要盲目重复等待已结束的旧租约或忽视根因。'
+    :r.cause_kind==='wait_group'&&waitEvidence.some(w=>String(w.target_ref??'').startsWith(MCP_JOB_REF_PREFIX))
+    ?'运行时托管的 MCP 后台作业已到终态。请先核对 waitEvidence[].outcomeSummary（summary.state / remoteState / lastSummary / lastPollCallId）：成功则按需以非阻塞方式（不带 wait_ms/timeout）读取一次结果明细后汇报；失败或 unknown 则据此诊断根因，需要重试写操作时必须先经 assistant_worker_question 取得用户确认，严禁静默重复发起。'
+    :r.cause_kind==='wait_group'&&hasExternalOrDepWait&&answers.length===0
+    ?'外部异步操作或依赖等待已返回回执。请先核对 waitEvidence 中的真实结果、状态与计数后再汇报；严禁在缺少真实数据时假设或编造已完成结论。'
+    :sessionReused
+     ?'已复用原 Worker 会话（保留前序完整对话与工具输出上下文），请直接基于用户最新答复/追问/恢复指令继续推进，严禁重复扫描已完成目标。'
+     :r.stage==='resume'&&(checkpoint!==null||previousReport)
+      ?'已有阶段发现结果与检查点，请直接基于已有 checkpoints / previousReport 和用户答复继续推进，不要从头重复扫描已完成目标。'
+      :undefined
+   const buildContent=(checkpoints:unknown[])=>JSON.stringify({runId:r.run_id,purpose:'readonly_worker',...(sessionReused?{sessionReused:true}:{}),...(effectivePermissionMode?{effectivePermissionMode}:{}),...(hasApprovedAnswer?{hasApprovedAnswer}:{}),business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint,...(checkpoints.length>1?{checkpoints}:{}),...(resumeHint?{resumeHint}:{}),modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
    let keptCheckpoints=allCheckpoints
    let content=buildContent(keptCheckpoints)
    while(Buffer.byteLength(content)>56*1024&&keptCheckpoints.length>1){
@@ -733,7 +870,13 @@ export class TaskRuntime {
   const runRef=refIn(d,a),source=new SourceSubscriptions(this.db,this.now)
   for(const input of this.frozenInputsIn(d,runRef))if(inputIncludedIn(d,runRef,input.inputId))acknowledgeInputIn(d,runRef,input,source,now)
   let state='completed',suppressProjection=false
-  if(report.kind==='waiting'){createWaitsIn(d,r,report,Number(result.stored_at));state='waiting';d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)}
+  if(report.kind==='waiting'){
+   createWaitsIn(d,r,report,Number(result.stored_at))
+   state='waiting'
+   const waits=report.waits??[]
+   const waitReason=report.question?'input_required':waits.some(w=>w.kind==='external_operation')?'external_operation_running':waits.some(w=>w.kind==='dependency')?'waiting_dependencies':waits.some(w=>w.kind==='time')?'waiting_time':'input_required'
+   d.prepare("UPDATE tasks SET status='waiting_user',status_reason=?,updated_at=? WHERE id=?").run(waitReason,now,r.task_id!)
+  }
   else if(report.kind==='ready'){
    const unverified=unverifiedReadonlyReasonIn(d,t,String(r.run_id),r.created_at,now,report)
    if(unverified){
@@ -876,23 +1019,11 @@ export class TaskRuntime {
   if(w.kind==='resource')throw Error('runtime_resource_checker_unavailable')
   let state=q.outcome??'satisfied'
   if(w.kind==='external_operation'){
-   const ref=String(w.target_ref)
-   const leaseId=ref.startsWith('discovery_lease:')?ref.slice('discovery_lease:'.length):ref
-   const lease=d.prepare('SELECT settled_at,outcome_unknown FROM discovery_scan_leases WHERE lease_id=?').get(leaseId)
-   if(lease){
-    if(lease.settled_at===null)throw Error('runtime_wait_evidence_required')
-    state='satisfied'
-   }else{
-    const proof=d.prepare(`SELECT o.effect_state,r.outcome FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id
-     JOIN ops_operation_bindings b ON b.operation_id=o.operation_id JOIN ops_effect_receipts r ON r.operation_id=o.operation_id
-     WHERE w.wait_id=? AND w.closed_at IS NOT NULL AND w.version=?+1
-     AND r.provider_id=o.provider_id AND r.request_key=o.request_key AND r.remote_job_id=o.remote_job_id AND r.generation=o.generation
-     AND r.remote_exit_verified=1 AND r.remote_execution_state='EXITED' AND length(r.remote_exit_generation)=32
-     AND ((o.effect_state='completed' AND r.outcome='completed' AND w.close_reason='remote_exit_completed')
-       OR (o.effect_state='failed' AND r.outcome IN ('failed','cancelled') AND w.close_reason IN ('remote_exit_failed','remote_exit_cancelled')))
-     ORDER BY r.received_at DESC LIMIT 1`).get(w.target_ref!,q.targetVersion)
-    if(!proof)throw Error('runtime_wait_evidence_required');state=proof.outcome==='completed'?'satisfied':'failed'
-   }
+   const resolved=resolveExternalWaitOutcomeIn(d,String(w.target_ref),q.targetVersion)
+   if(!resolved||!resolved.settled)throw Error('runtime_wait_evidence_required')
+   // MCP jobs: any terminal state resumes the Worker with its outcome summary
+   // (retry / diagnosis is a cognitive decision, not a runtime failure).
+   state=String(w.target_ref).startsWith(MCP_JOB_REF_PREFIX)||resolved.outcome==='succeeded'?'satisfied':'failed'
   }
   let evidence=q.evidenceRef
   if(w.kind==='dependency'&&q.waitId.startsWith('child-result:')){
@@ -954,7 +1085,17 @@ export class TaskRuntime {
   let advanced=0
   for(const w of waits){
    if(w.deadline_at!==null&&Number(w.deadline_at)<=this.now()){
-    this.db.writeTx(d=>{d.prepare("UPDATE run_wait_members SET state='expired',satisfied_at=? WHERE wait_id=? AND state='open'").run(this.now(),w.wait_id!);satisfyGroupIn(d,String(w.group_id),this.now(),enqueueRunIn)});advanced++;continue
+    const expiredSession=this.db.writeTx(d=>{
+     d.prepare("UPDATE run_wait_members SET state='expired',satisfied_at=? WHERE wait_id=? AND state='open'").run(this.now(),w.wait_id!)
+     const g=d.prepare('SELECT origin_run_id FROM run_wait_groups WHERE group_id=?').get(String(w.group_id))
+     satisfyGroupIn(d,String(w.group_id),this.now(),enqueueRunIn)
+     const run=g?d.prepare('SELECT task_id FROM task_runs WHERE run_id=?').get(String(g.origin_run_id)):undefined
+     const task=run?d.prepare('SELECT session_id FROM tasks WHERE id=?').get(String(run.task_id)):undefined
+     return task?String(task.session_id):undefined
+    })
+    advanced++
+    if(expiredSession)onReceipt?.(expiredSession)
+    continue
    }
    if(w.kind==='user_input'&&w.prompt===discoveryReviewNotice){
     const source=this.reconcileDiscovery(String(w.wait_id))
@@ -962,7 +1103,20 @@ export class TaskRuntime {
     if(source){advanced++;onReceipt?.(source)}
    }
    if(w.kind==='user_input'||w.kind==='resource'||w.kind==='approval')continue
-   try{this.observeWait({source:'runtime:'+w.kind,eventId:String(w.wait_id)+':'+w.target_version,waitId:String(w.wait_id),targetVersion:Number(w.target_version),evidenceRef:String(w.target_ref)});advanced++}
+   try{
+    const observed=this.observeWait({source:'runtime:'+w.kind,eventId:String(w.wait_id)+':'+w.target_version,waitId:String(w.wait_id),targetVersion:Number(w.target_version),evidenceRef:String(w.target_ref)})
+    advanced++
+    if(observed.successorRunId===null){
+     const failedSession=this.db.readTx(d=>{
+      const g=d.prepare('SELECT origin_run_id,closed_at FROM run_wait_groups WHERE group_id=(SELECT group_id FROM run_wait_members WHERE wait_id=?)').get(String(w.wait_id))
+      if(!g||g.closed_at===null)return undefined
+      const run=d.prepare('SELECT task_id FROM task_runs WHERE run_id=?').get(String(g.origin_run_id))
+      const task=run?d.prepare('SELECT session_id FROM tasks WHERE id=?').get(String(run.task_id)):undefined
+      return task?String(task.session_id):undefined
+     })
+     if(failedSession)onReceipt?.(failedSession)
+    }
+   }
    catch(e){if(!(e instanceof Error)||!['runtime_wait_evidence_required','runtime_wait_not_due'].includes(e.message))throw e}
   }
   return {advanced}

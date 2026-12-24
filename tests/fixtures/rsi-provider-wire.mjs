@@ -11,8 +11,10 @@ if (!home || process.env.DSH_HOME !== home) throw Error('expected isolated provi
 const req = createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
 const base = createRequire(req.resolve('@deepseek-ai/dsh-base/package.json'))
 const load = (name, from=base) => import(pathToFileURL(from.resolve(name)).href)
+import {readFileSync} from 'node:fs'
+const expectedPin=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).dependencies['@deepseek-ai/dsh']
 const pin=req('./package.json').version
-if (pin!=='0.3.0-rc.2') throw Error('unexpected host version')
+if (pin!==expectedPin) throw Error(`unexpected host version ${pin} (expected ${expectedPin})`)
 // As in the real host, the plugin and dsh-base must resolve the same
 // provider exports. Never inject a resolver hook to hide split peers here.
 const {installProviderWire,isProviderRouteReady}=await import('../../packages/plugin-rsi-eval/dist/provider-wire.js')

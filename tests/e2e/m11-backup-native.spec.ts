@@ -117,7 +117,7 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel.getByRole('heading',{name:/^恢复后复核中/u})).toBeVisible()
     await panel.getByRole('button',{name:'复核留存未结作业',exact:true}).click()
-    await expect(panel.getByRole('region',{name:'留存作业',exact:true})).toContainText('remote-manual-evidence')
+    await expect(panel.getByRole('region',{name:'未完成作业',exact:true})).toContainText('remote-manual-evidence')
     const recorded=await invoke<BackupSettingsStatus>(page,'cluskit.store/status',{})
     expect(recorded.review?.digest).toMatch(/^[a-f0-9]{64}$/u)
     const wrong=await rpc(page,'cluskit.store/releaseQuarantine',{request:{
@@ -129,7 +129,7 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     const release=panel.getByRole('button',{name:'确认无误，解除隔离',exact:true})
     await expect(release).toBeDisabled()
     await panel.getByRole('checkbox',{name:/已核对宿主环境与目标连接/u}).check()
-    await panel.getByRole('checkbox',{name:/已核对留存作业、等待及占用/u}).check()
+    await panel.getByRole('checkbox',{name:/已核对未完成作业状态/u}).check()
     await page.screenshot({path:info.outputPath('M11-原生恢复隔离人工核对-1280x820.png')})
     await release.click()
     await expect(panel).toContainText('运行正常')

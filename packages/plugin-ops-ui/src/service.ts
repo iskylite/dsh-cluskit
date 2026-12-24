@@ -9,13 +9,43 @@ type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
 const opLabels:Record<string,string>={benchmark_run:'基准测试',discovery_scan:'资产发现',nhc_recheck:'健康复检',pod_ticket:'交付校验',publication:'成果发布'}
 const bounded=(text:unknown)=>String(text??'').replace(/[\u0000-\u001f\u007f]/gu,' ').slice(0,200)
 function childrenFor(tx:Tx,taskId:string):TaskChild[]{
- return tx.prepare(`SELECT o.operation_id,o.kind,o.effect_state,o.remote_job_id,
+ const leases:TaskChild[]=[]
+ try{
+  const leaseRows=tx.prepare(`SELECT l.lease_id,l.remote_scan_id,l.outcome_unknown,l.scheduled_at_utc,l.submitted_at,l.settled_at,
+   o.status AS occ_status,o.finished_at
+   FROM discovery_scan_leases l
+   LEFT JOIN discovery_occurrences o ON o.lease_id=l.lease_id
+   WHERE l.plan_id=?
+   ORDER BY l.scheduled_at_utc DESC,l.rowid DESC
+   LIMIT 24`).all('once:'+taskId)
+  for(const l of leaseRows){
+   const settled=l.settled_at!==null&&l.settled_at!==undefined
+   const occStatus=typeof l.occ_status==='string'?l.occ_status:''
+   const startedRaw=l.submitted_at??l.scheduled_at_utc
+   const endedRaw=l.finished_at??l.settled_at
+   const startedAt=typeof startedRaw==='number'&&Number.isSafeInteger(startedRaw)&&startedRaw>0?startedRaw:undefined
+   const endedAt=typeof endedRaw==='number'&&Number.isSafeInteger(endedRaw)&&endedRaw>0?endedRaw:undefined
+   const remoteJobId=typeof l.remote_scan_id==='string'&&l.remote_scan_id?bounded(l.remote_scan_id):undefined
+   leases.push({
+    id:'discovery_lease:'+String(l.lease_id),
+    ...(remoteJobId?{remoteJobId}:{}),
+    label:'资产发现',
+    kind:'operation',
+    status:settled?(occStatus==='completed'?'completed':'failed'):Number(l.outcome_unknown)===1?'awaiting_confirmation':'remote_running',
+    ...(startedAt?{startedAt}:{}),
+    ...(endedAt?{endedAt}:{}),
+   })
+  }
+ }catch{}
+ const seenRemoteIds=new Set(leases.map(l=>l.remoteJobId).filter((x):x is string=>Boolean(x)))
+ const ops=tx.prepare(`SELECT o.operation_id,o.kind,o.effect_state,o.remote_job_id,
   EXISTS(SELECT 1 FROM ops_waits w WHERE w.operation_id=o.operation_id AND w.closed_at IS NULL) AS awaiting
   FROM ops_operations o WHERE o.task_id=? ORDER BY o.updated_at DESC,o.operation_id LIMIT 48`).all(taskId).map(row=>{
   const state=String(row.effect_state)
-  return {id:String(row.operation_id),...(typeof row.remote_job_id==='string'&&row.remote_job_id?{remoteJobId:bounded(row.remote_job_id)}:{}),label:opLabels[String(row.kind)]??'运维步骤',kind:'operation',
+  return {id:String(row.operation_id),...(typeof row.remote_job_id==='string'&&row.remote_job_id?{remoteJobId:bounded(row.remote_job_id)}:{}),label:opLabels[String(row.kind)]??'运维步骤',kind:'operation' as const,
    status:state==='dispatched'?(row.remote_job_id?'remote_running':'awaiting_confirmation'):state==='unknown'?'awaiting_confirmation':state}
- })
+ }).filter(op=>!op.remoteJobId||!seenRemoteIds.has(op.remoteJobId))
+ return [...leases,...ops]
 }
 // Match taskMessageIn: creation order among this logical assistant's exact
 // same-title tasks, not row position on the filtered, mutable activity page.

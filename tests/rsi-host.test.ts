@@ -55,8 +55,11 @@ async function killDuringAdmission(home:string):Promise<InFlight>{
   return JSON.parse(seen!) as InFlight
  }finally{clearTimeout(timeout);output.close();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL')}
 }
+import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+const hostVersion=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
 function actualTurn(q:Report){
- expect(q.pin).toBe('0.3.0-rc.2')
+ expect(q.pin).toBe(hostVersion)
  expect(q.jsonlTypes.filter(t=>t==='turn/start')).toEqual(['turn/start'])
  expect(q.endings).toHaveLength(1)
  expect(q.endings[0]).toMatchObject({turn:1})
@@ -138,7 +141,7 @@ describe('M8 admission on the real pinned DSH AgentLoop',()=>{
   const home=await mkdtemp(join(tmpdir(),'cluskit-m8-admit-'))
   try{
    const before=await killDuringAdmission(home)
-   expect(before.pin).toBe('0.3.0-rc.2')
+   expect(before.pin).toBe(hostVersion)
    expect(before.requests).toHaveLength(1)
    expect(before.attempts).toMatchObject([{state:'admitted',reason:null}])
    expect(before.jsonlTypes).not.toContain('turn/end')

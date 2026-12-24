@@ -1,5 +1,5 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {Button,CodeBlock,StateDot,Tag,Tooltip,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,CodeBlock,StateDot,Tag,Tooltip,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,IconFlatListOutlineRegular,IconSearchOutlineRegular,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
  AssistantActivityEvent as Entry,AssistantActivityFilter as Filter,AssistantActivityOptions as Choices,
  AssistantActivityPage as Page,AssistantActivityQuery as Query,ActivityStatus,
@@ -123,7 +123,11 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
    {problem&&<p role="status">当前无法打开详情，请稍后重试。</p>}
   </header>
   <ActivityStream key={JSON.stringify([version,filter])} reset={()=>reopen(n=>n+1)} sessionId={sessionId} panelId={panelId} call={call} filter={filter}
-   choices={options} locate={locate} selected={current} choose={choose} options={setOptions} stale={id=>{
+   choices={options} locate={locate} selected={current} choose={choose} options={setOptions}
+   onResetFilter={()=>{setFilter({hideModelUsage:true});setLocate(undefined)}}
+   onShowUsage={()=>{setFilter(old=>({...old,hideModelUsage:false}));setLocate(undefined)}}
+   onOpenChat={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:open-chat',{detail:{sessionId}}))}
+   stale={id=>{
     if(selected.current===id){dock.clear(sessionId,id);selected.current=undefined;select(undefined)}
    }}/>
  </section>
@@ -150,6 +154,7 @@ type StreamProps=Omit<Props,'dock'>&{
  reset:()=>void;filter:Filter;panelId:string;selected:string|undefined;choices:Choices|undefined
  locate:{eventId?:string;inputId?:string;openTraceDetail?:boolean;serial:number}|undefined
  choose:(item:Entry)=>void;options:(value:Choices)=>void;stale:(id:string)=>void
+ onResetFilter:()=>void;onShowUsage:()=>void;onOpenChat:()=>void
 }
 type Reading={id:string;offset:number}
 type Direction='initial'|'before'|'after'
@@ -329,7 +334,9 @@ function ActivityStream(props:StreamProps){
  const scope=activityScopeLabel(filter,choices)
  const last=rows.at(-1)
  const batches=filter.scheduleId?new Set(rows.map(item=>item.batchId).filter(Boolean)).size:0
- const filtered=Object.keys(filter).some(k=>k!=='hideModelUsage')||filter.hideModelUsage===false
+ const hasActiveFilters=Object.keys(filter).some(k=>k!=='hideModelUsage')
+ const filtered=hasActiveFilters||filter.hideModelUsage===false
+ const empty=total===0&&!failed
  const loadedAll=total!==undefined&&rows.length>=total
  const summary=[
   !filtered&&last?activityDayLabel(last.at):undefined,
@@ -370,20 +377,49 @@ function ActivityStream(props:StreamProps){
   </li>)
  }
  return <div ref={root} className="cluskit-trajectory-result" id={panelId} data-testid="cluskit-trajectory-scroll" role="region" aria-label="轨迹记录">
-  <div className="cluskit-trajectory-meta">
+   <div className="cluskit-trajectory-meta">
    <span>当前助手 · {scope?scope+' · ':''}{activityTimeLabel(filter)}</span>
    {expired?<Button size="sm" onClick={props.reset}>记录已更新，重新加载</Button>:
     failed?<Button size="sm" onClick={()=>actions.current?.load(failed)}>读取失败，重试</Button>:
     loading&&!earlier?<span role="status">读取中…</span>:
-    earlier?<Button size="sm" aria-busy={loading} onClick={()=>{if(!loading)actions.current?.load('before')}}><IconChevronUpOutlineRegular size={14}/>加载更早 50 条</Button>:<span>已到最早</span>}
+    earlier?<Button size="sm" aria-busy={loading} onClick={()=>{if(!loading)actions.current?.load('before')}}><IconChevronUpOutlineRegular size={14}/>加载更早 50 条</Button>:
+    empty?<span aria-hidden="true"/>:<span>已到最早</span>}
    <span>{filter.to!==undefined?'固定时间范围':synced?'实时更新':'未同步'} · {activityZone()}</span>
   </div>
   <ol ref={list} className="cluskit-trajectory-events">{events}</ol>
-  {total===0&&!failed&&<p role="status">当前条件下暂无轨迹记录</p>}
-  <footer className="cluskit-trajectory-foot" aria-live="polite">
+  {empty&&(!hasActiveFilters?(
+   <div className="cluskit-trajectory-empty" role="status" data-testid="cluskit-trajectory-empty">
+    <div className="cluskit-trajectory-empty-icon" aria-hidden="true">
+     <IconFlatListOutlineRegular size={22}/>
+    </div>
+    <h4>暂无轨迹记录</h4>
+    <p>向运维助手发起对话、触发巡检计划或接收外部告警后，关键执行步骤与诊断留痕将实时记录于此。</p>
+    <div className="cluskit-trajectory-empty-chips">
+     <span>对话与任务派发</span>
+     <span>工具 / MCP 调用</span>
+     <span>监控与报错诊断</span>
+    </div>
+    <div className="cluskit-trajectory-empty-actions">
+     <Button size="sm" variant="outline" onClick={props.onOpenChat}>前往对话</Button>
+    </div>
+   </div>
+  ):(
+   <div className="cluskit-trajectory-empty is-filtered" role="status" data-testid="cluskit-trajectory-empty">
+    <div className="cluskit-trajectory-empty-icon" aria-hidden="true">
+     <IconSearchOutlineRegular size={22}/>
+    </div>
+    <h4>当前条件下暂无轨迹记录</h4>
+    <p>未找到符合当前筛选条件或关键词的记录，可调整范围或一键重置条件。</p>
+    <div className="cluskit-trajectory-empty-actions">
+     <Button size="sm" variant="primary" onClick={props.onResetFilter}>重置筛选条件</Button>
+     {filter.hideModelUsage!==false&&<Button size="sm" variant="outline" onClick={props.onShowUsage}>显示用量流水</Button>}
+    </div>
+   </div>
+  ))}
+  {!empty&&<footer className="cluskit-trajectory-foot" aria-live="polite">
    {total!==undefined&&<span>{summary}</span>}
    {reading&&<Button size="sm" variant="primary" className="cluskit-trajectory-latest" onClick={()=>actions.current?.latest()}>{pending>0?'新增 '+pending+' 条 · ':''}回到最新</Button>}
    {last&&<span>{reading?(located?'已定位到所选记录':pending>0?'已上翻 · 新增 '+pending+' 条':'已上翻 · 未跟随最新'):(filtered?'匹配结果最新':'已显示最新记录')+' · '+activityClock(last.at)}</span>}
-  </footer>
+  </footer>}
  </div>
 }

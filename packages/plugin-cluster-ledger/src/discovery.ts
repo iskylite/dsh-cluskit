@@ -244,8 +244,9 @@ export class DiscoveryService {
       const previous=d.prepare(`SELECT l.settled_at,l.outcome_unknown,o.status AS occurrence_status
        FROM discovery_scan_leases l LEFT JOIN discovery_occurrences o ON o.lease_id=l.lease_id
        WHERE l.plan_id=? ORDER BY l.scheduled_at_utc DESC,l.lease_id DESC LIMIT 1`).get(planId)??fail('previous_discovery_scan_missing')
-      // Unknown results must still be reconciled against the original key; never resend blindly.
-      if(previous.settled_at===null||previous.outcome_unknown!==0)fail('pending_original_scan')
+      // Unsettled leases must still be reconciled against the original key; once a
+      // read-only once-scan lease has settled as failed, allow retrying with a new attempt.
+      if(previous.settled_at===null)fail('pending_original_scan')
       if(previous.occurrence_status!=='failed')fail('discovery_retry_not_allowed')
       if(d.prepare(activeSql).get(planId))fail('pending_original_scan')
     }
@@ -585,7 +586,7 @@ export class DiscoveryService {
      const once=String(l.request_key).startsWith('once:')
      const receipt=batch?reviewedBatchReceipt(events,state,String(l.provider_id),id,job!,targets):
        discoveryReceipt(events,state,String(l.provider_id),id)
-     if(once&&(!targets||receipt.observations.some(o=>!discoveryAddressInScope({targets},o.address??'',o.hostname))))fail('discovery_scope_mismatch')
+     if(once&&(!targets||receipt.observations.some(o=>!discoveryAddressInScope({targets},o.address??'',o.hostname,o.target))))fail('discovery_scope_mismatch')
      const now=this.time()
      this.store.writeTx(d=>{
        const snapshot=d.prepare(leaseSql).get(id)
@@ -607,8 +608,20 @@ export class DiscoveryService {
        if(Object.hasOwn(generic,'originGeneration'))retainNativeReceiptIn(d,id,events,state)
      })
    }catch(e){
-     if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),false,true))
-     this.unknown(id,version,e instanceof Error&&e.message==='discovery_scope_mismatch'?e.message:undefined)
+     const code=e instanceof Error?e.message:'discovery_observe_failed'
+     if(driftCodes.test(code))this.store.writeTx(d=>this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),false,true))
+     const once=String(l.request_key).startsWith('once:')
+     const terminalReceiptErrors=new Set(['discovery_scope_mismatch','incomplete_discovery_receipt','incomplete_discovery_coverage','invalid_discovery_cursor','invalid_discovery_event_page'])
+     if(once&&terminalReceiptErrors.has(code)){
+       const now=this.time()
+       this.store.writeTx(d=>{
+         const closed=d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=NULL,settled_at=? WHERE lease_id=? AND version=? AND settled_at IS NULL').run(now,id,version)
+         if(closed.changes)d.prepare("UPDATE discovery_occurrences SET status='failed',reason=?,finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(code,now,id)
+       })
+       this.preSendRetries.delete(id)
+       return
+     }
+     this.unknown(id,version,code==='discovery_scope_mismatch'?code:undefined)
    }
  }
  /** Eligible after an original worker's 30-second lease; take over for read-only lookup, not dispatch. */
@@ -627,7 +640,7 @@ export class DiscoveryService {
        if(this.settleTerminalOnceLease(d,live,now))return true
        if(current(d).recovery_quarantine===0&&(Number(live.version)>=maxReconcileVersions||(Number(live.version)>=2&&now-Number(live.scheduled_at_utc)>=maxReconcileMillis))){
          const closed=d.prepare('UPDATE discovery_scan_leases SET settled_at=? WHERE lease_id=? AND version=? AND settled_at IS NULL').run(now,id,live.version!)
-         if(closed.changes)d.prepare("UPDATE discovery_occurrences SET status='failed',reason='reconcile_timeout',finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(now,id)
+         if(closed.changes)d.prepare("UPDATE discovery_occurrences SET status='failed',reason=COALESCE(NULLIF(NULLIF(reason,''),'pending_original_scan'),'reconcile_timeout'),finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(now,id)
          this.preSendRetries.delete(id)
          return true
        }

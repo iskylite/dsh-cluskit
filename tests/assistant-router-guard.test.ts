@@ -130,7 +130,7 @@ it.each(['generation','policy'] as const)('rechecks %s after asynchronous adapte
 
 it('checks the full system/history/tools envelope and requests rotation before any send or charge',async()=>{
  const h=await fixture(),text='Do not truncate this admitted statement '+ 'a'.repeat(45_000),b=h.batch(text),agent=await h.agent()
- h.ctx.systemPrompt.section({name:'large-code-owned-persona',order:25,text:'x'.repeat(25_000)})
+ h.ctx.systemPrompt.section({name:'large-code-owned-persona',order:25,text:'x'.repeat(160_000)})
  await h.deliver(agent,b)
  expect(h.requests).toHaveLength(0);expect(h.rotations).toEqual(['router_rotation_needed'])
  expect(h.rows('SELECT * FROM router_model_charges')).toHaveLength(0)
@@ -167,7 +167,7 @@ it('does not kill an in-flight readonly query when a remembered Task changes dur
 it('includes old complete native turns in the hard budget while preserving the new input exactly',async()=>{
  const h=await fixture(),first=h.batch(),agent=await h.agent()
  h.options.stream=async function*(){
-  const text='h'.repeat(35_000)
+  const text='h'.repeat(165_000)
   yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text};yield {type:'block-end',index:0,block:{type:'text',text}}
   yield {type:'usage',usage:{inputTokens:20,outputTokens:8}};yield {type:'finish',reason:{kind:'stop'}}
  }

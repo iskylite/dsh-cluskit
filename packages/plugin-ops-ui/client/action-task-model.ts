@@ -70,5 +70,5 @@ export function actionTaskError(error:unknown){
  if(/scope|owner|binding|unauthorized|forbidden/u.test(code))return '当前入口或所选范围不可用于这次操作。'
  if(/unsettled|unverified|verification|evidence/u.test(code))return '尚缺少验证或退出证据，资源继续保留。'
  if(/quarantine/u.test(code))return '恢复核对期间暂不能提交。'
- return code&&/^[a-z0-9_:/ .-]{1,180}$/iu.test(code)?'操作未完成：'+code:'未收到操作回执。原请求已保留，请先核对记录再重试。'
+ return code&&/^[a-z0-9_:/ .-]{1,180}$/iu.test(code)?'操作未完成：'+code:'未收到操作结果。原请求已保留，请先查看记录再重试。'
 }

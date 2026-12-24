@@ -218,13 +218,40 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 55%, transparent);
 }
 .cluskit-asset-answer-card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   margin-top: 6px;
+  min-width: 0;
+  max-width: 100%;
+  max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));
   border: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1, #fff);
-  overflow-x: auto;
+  overflow: hidden;
+}
+.cluskit-asset-answer-intro,
+.cluskit-asset-answer-foot {
+  flex: 0 0 auto;
+}
+.cluskit-asset-answer-card > .ck-ot-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.cluskit-asset-answer-card .ck-ot-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.cluskit-asset-answer-card .ck-ot-pager {
+  flex: 0 0 auto;
+}
+.cluskit-conversation .cluskit-inline-flow-card,
+.cluskit-conversation .cluskit-inline-question-card,
+.cluskit-conversation [data-testid="cluskit-skill-proposal-card"] {
+  max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));
+  overflow-y: auto;
+  overscroll-behavior-y: auto;
 }
 .cluskit-asset-answer-intro {
   margin: 0;

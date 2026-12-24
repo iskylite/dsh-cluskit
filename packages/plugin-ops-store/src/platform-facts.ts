@@ -4,7 +4,8 @@ import {assertAssistantDisplayIn} from './assistant-identity.ts'
 export interface McpToolFact {name:string;description:string;domain:string;domainSource:string;sharedBase:boolean;readonly:boolean;confirmed:boolean;authorized:boolean;valid:boolean;schemaChangedSinceManual:boolean}
 export interface McpConnectionFact {name:string;health:string;enabled:boolean;adapterProfile:string;clusterScope:string;lastHandshake:number|null;registered:number;authorized:number;readonly:number;confirmed:number;available:number;verified:'unknown';domains:string[];domainTags:string[];tools:McpToolFact[]}
 export interface AssetFact {name:string;kind:string;objectRef:string;lifecycle:string;health:string;inbandIp:string|null;outbandIp:string|null;model:string|null;assetRole:string|null;superpodProduct:string|null;cpu:string|null;memoryKiB:number|null;kernel:string|null;serial:string|null;uuid:string|null;macs:string[];template:string|null;source:string;latestChannel:string|null;sampledAt:number|null;healthSampledAt:number|null}
-export interface AssetFactResult {query:string;matched:boolean;ambiguous:boolean;expanded:boolean;rows:AssetFact[]}
+export interface AssetFactSummary {lifecycle:Record<string,number>;health:Record<string,number>;missingOutband:number}
+export interface AssetFactResult {query:string;matched:boolean;ambiguous:boolean;expanded:boolean;rows:AssetFact[];totalCount?:number;summary?:AssetFactSummary}
 
 const connectionHealth=(c:Record<string,unknown>,now:number)=>{
  const enabled=Number(c.enabled)===1,last=typeof c.last_handshake_at==='number'?c.last_handshake_at:null
@@ -94,12 +95,23 @@ export function platformAnswer(f:ReturnType<typeof platformFactsIn>){
  }),`已纳管 ${f.assets} 个资产，现有 ${f.plans} 个发现计划。`].join('\n')
 }
 
+const MAX_CATALOG_ROWS=40
 export function platformCatalogAnswer(f:ReturnType<typeof platformFactsIn>,query=''){
  const q=query.trim().toLowerCase()
  const rows=f.connections.flatMap(c=>c.tools.filter(t=>t.valid).filter(t=>!q||c.name.toLowerCase().includes(q)||t.name.toLowerCase().includes(q)||t.domain.toLowerCase().includes(q)||t.description.toLowerCase().includes(q)).map(t=>({connection:c.name,health:c.health,tool:t.name,domain:t.domain,mode:t.confirmed?'需确认':t.readonly?'只读':'已授权',shared:t.sharedBase?'是':'—',description:t.description})))
  const lines=[`已登记 ${f.connections.length} 个 MCP 连接：${f.connections.map(c=>`${c.name}（${healthLabels[c.health]??c.health}）`).join('、')||'无'}。`]
  if(!rows.length)lines.push(q?`未找到与「${query.trim()}」匹配的已授权工具。`:'当前没有已授权的 MCP 工具。')
- else lines.push('| 连接 | 工具 | 域 | 模式 | 全域标配 | 说明 |','| --- | --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.connection.replace(/\|/gu,'／')} | ${r.tool} | ${r.domain} | ${r.mode} | ${r.shared} | ${(r.description||'—').replace(/\|/gu,'／').replace(/\n/gu,' ')} |`))
+ else{
+  if(rows.length>MAX_CATALOG_ROWS){
+   const byDomain:Record<string,number>={}
+   for(const r of rows)byDomain[r.domain]=(byDomain[r.domain]??0)+1
+   const domainSummary=Object.entries(byDomain).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}`).join('、')
+   lines.push(`共匹配 ${rows.length} 个已授权工具（按域：${domainSummary}），以下仅展示前 ${MAX_CATALOG_ROWS} 个；可传入连接名或域关键词缩小范围。`)
+  }
+  const shown=rows.slice(0,MAX_CATALOG_ROWS)
+  lines.push('| 连接 | 工具 | 域 | 模式 | 全域标配 | 说明 |','| --- | --- | --- | --- | --- | --- |',...shown.map(r=>`| ${r.connection.replace(/\|/gu,'／')} | ${r.tool} | ${r.domain} | ${r.mode} | ${r.shared} | ${(r.description||'—').replace(/\|/gu,'／').replace(/\n/gu,' ')} |`))
+  if(rows.length>MAX_CATALOG_ROWS)lines.push(`（其余 ${rows.length-MAX_CATALOG_ROWS} 个工具已省略，请按连接名、工具名或能力域过滤后查看。）`)
+ }
  lines.push(`已纳管 ${f.assets} 个资产，现有 ${f.plans} 个发现计划。以上均为本地目录，未调用远端。`)
  return lines.join('\n')
 }
@@ -155,38 +167,66 @@ const kindLabels:Record<string,string>={cluster:'集群',pod:'机舱',rack:'机�
 const lifecycleLabels:Record<string,string>={pending_admission:'待纳管',pending_review:'待审核',pending_identity:'待识别',pending_debug:'待调试',debugging:'调试中',pending_delivery:'待交付',in_service:'在役',maintenance:'维护中',retired:'已退役'}
 const healthStateLabels:Record<string,string>={healthy:'健康',degraded:'降级',unhealthy:'异常',unknown:'未知'}
 const GENERIC_ASSET_LIST_RE=/^(?:(?:全部|所有|当前|已纳管|纳管){1,2}(?:节点|资产|主机|设备|台账|列表)?|节点列表|资产列表|节点|资产|all|nodes|assets|\*)$/iu
+const ASSET_TABLE_AGGREGATE_THRESHOLD=20
+const ASSET_TABLE_PREVIEW_ROWS=10
+const hasOutbandSql=`(
+ (json_valid(o.attributes_json) AND length(trim(coalesce(json_extract(o.attributes_json,'$.bmcAddress'),'')))>0)
+ OR EXISTS(SELECT 1 FROM discovery_observations ob WHERE ob.object_ref=o.object_ref AND ob.channel='outband_redfish' AND json_valid(ob.payload_json) AND length(trim(coalesce(json_extract(ob.payload_json,'$.address'),'')))>0)
+ OR EXISTS(SELECT 1 FROM discovery_observations ob WHERE ob.object_ref=o.object_ref AND ob.channel='inband_ssh' AND json_valid(ob.payload_json) AND length(trim(coalesce(json_extract(ob.payload_json,'$.details.bmcAddress'),'')))>0)
+)`
+function summarizeAssets(d:Sql,whereSql:string,params:readonly (string|number|null)[]=[],cteSql=''):{totalCount:number;summary:AssetFactSummary}{
+ const lifecycle:Record<string,number>={},health:Record<string,number>={}
+ let totalCount=0,missingOutband=0
+ const lcRows=d.prepare(`${cteSql}SELECT coalesce(o.lifecycle_state,'unknown') k,count(*) n FROM ${whereSql} GROUP BY coalesce(o.lifecycle_state,'unknown')`).all(...params)
+ for(const r of lcRows){const n=Number(r.n);lifecycle[String(r.k)]=n;totalCount+=n}
+ const hRows=d.prepare(`${cteSql}SELECT coalesce(o.health_state,'unknown') k,count(*) n FROM ${whereSql} GROUP BY coalesce(o.health_state,'unknown')`).all(...params)
+ for(const r of hRows){health[String(r.k)]=Number(r.n)}
+ const missRow=d.prepare(`${cteSql}SELECT count(*) n FROM ${whereSql} AND NOT ${hasOutbandSql}`).get(...params)
+ missingOutband=Number(missRow?.n??0)
+ return {totalCount,summary:{lifecycle,health,missingOutband}}
+}
 export function assetFactsIn(d:Sql,sessionId:string,query:string):AssetFactResult{
  assertAssistantDisplayIn(d,sessionId)
  const q=query.trim().slice(0,200)
  if(!q||GENERIC_ASSET_LIST_RE.test(q)){
+  const {totalCount,summary}=summarizeAssets(d,`ops_assets o WHERE o.kind IN ('node','cluster','pod','rack','switch','accelerator')`)
   const allRows=d.prepare(`SELECT o.* FROM ops_assets o WHERE o.kind IN ('node','cluster','pod','rack','switch','accelerator') ORDER BY CASE o.kind WHEN 'node' THEN 0 WHEN 'pod' THEN 1 WHEN 'rack' THEN 2 WHEN 'cluster' THEN 3 ELSE 4 END, o.display_name, o.object_ref LIMIT 100`).all()
-  return {query:q||'全部',matched:allRows.length>0,ambiguous:false,expanded:true,rows:allRows.map(r=>assetFactIn(d,r))}
+  return {query:q||'全部',matched:totalCount>0,ambiguous:false,expanded:true,rows:allRows.map(r=>assetFactIn(d,r)),totalCount,summary}
  }
  const lower=q.toLowerCase()
  let matches=d.prepare(`SELECT DISTINCT o.* FROM ops_assets o WHERE lower(o.display_name)=? OR lower(o.object_ref)=? OR lower(coalesce(o.physical_key,''))=? ORDER BY o.object_ref LIMIT 6`).all(lower,lower,lower)
  if(!matches.length)matches=d.prepare(`SELECT DISTINCT o.* FROM ops_assets o JOIN discovery_identity_aliases a ON a.object_ref=o.object_ref WHERE lower(a.alias_value)=? ORDER BY o.object_ref LIMIT 6`).all(lower)
  if(!matches.length)matches=d.prepare(`SELECT DISTINCT o.* FROM ops_assets o JOIN discovery_observations ob ON ob.object_ref=o.object_ref WHERE json_valid(ob.payload_json) AND (lower(json_extract(ob.payload_json,'$.address'))=? OR lower(json_extract(ob.payload_json,'$.hostname'))=?) ORDER BY o.object_ref LIMIT 6`).all(lower,lower)
- if(!matches.length)return {query:q,matched:false,ambiguous:false,expanded:false,rows:[]}
- if(matches.length>1)return {query:q,matched:true,ambiguous:true,expanded:false,rows:matches.slice(0,6).map(r=>assetFactIn(d,r))}
+ if(!matches.length)return {query:q,matched:false,ambiguous:false,expanded:false,rows:[],totalCount:0}
+ if(matches.length>1)return {query:q,matched:true,ambiguous:true,expanded:false,rows:matches.slice(0,6).map(r=>assetFactIn(d,r)),totalCount:matches.length}
  const root=matches[0]!
- const children=String(root.kind)==='node'?[]:d.prepare(`WITH RECURSIVE members(ref) AS (SELECT child_ref FROM asset_topology_relations WHERE parent_ref=? AND relation_category='membership' UNION SELECT e.child_ref FROM asset_topology_relations e JOIN members m ON e.parent_ref=m.ref WHERE e.relation_category='membership') SELECT o.* FROM ops_assets o JOIN members m ON m.ref=o.object_ref WHERE o.kind IN ('node','switch','accelerator') ORDER BY o.display_name,o.object_ref LIMIT 100`).all(String(root.object_ref))
- const rows=(children.length?children:[root]).map(r=>assetFactIn(d,r))
- return {query:q,matched:true,ambiguous:false,expanded:children.length>0,rows}
+ const isNode=String(root.kind)==='node'
+ const cteSql=`WITH RECURSIVE members(ref) AS (SELECT child_ref FROM asset_topology_relations WHERE parent_ref=? AND relation_category='membership' UNION SELECT e.child_ref FROM asset_topology_relations e JOIN members m ON e.parent_ref=m.ref WHERE e.relation_category='membership') `
+ const children=isNode?[]:d.prepare(`${cteSql}SELECT o.* FROM ops_assets o JOIN members m ON m.ref=o.object_ref WHERE o.kind IN ('node','switch','accelerator') ORDER BY o.display_name,o.object_ref LIMIT 100`).all(String(root.object_ref))
+ if(children.length){
+  const {totalCount,summary}=summarizeAssets(d,`ops_assets o JOIN members m ON m.ref=o.object_ref WHERE o.kind IN ('node','switch','accelerator')`,[String(root.object_ref)],cteSql)
+  return {query:q,matched:true,ambiguous:false,expanded:true,rows:children.map(r=>assetFactIn(d,r)),totalCount,summary}
+ }
+ return {query:q,matched:true,ambiguous:false,expanded:false,rows:[assetFactIn(d,root)],totalCount:1}
+}
+function formatBreakdown(counts:Record<string,number>,labels:Record<string,string>){
+ return Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${labels[k]??k} ${v}`).join('、')||'—'
 }
 export function formatAssetFactsTable(result:AssetFactResult){
  if(!result.rows.length)return ''
+ const total=result.totalCount??result.rows.length
  const fmtTime=(n:number|null)=>n?new Date(n).toISOString():'—'
  const fmtMemory=(n:number|null)=>n&&n>0?`${(n/1048576).toFixed(1)} GiB`:'—'
  const fmtUuid=(s:string|null)=>s?s.replace(/-/gu,''):'—'
  const fmtMac=(m:string[])=>m.length?m.slice(0,4).join('、')+(m.length>4?` 等 ${m.length} 个`:''):'—'
- if(result.rows.length===1){
+ if(result.rows.length===1&&total===1){
   const r=result.rows[0]!
   const pairs:[string,string][]=[['名称',r.name],['类型',kindLabels[r.kind]??r.kind],['角色',r.assetRole??'—'],['型号',r.model??'—'],['超节点产品',r.superpodProduct??'—'],['生命周期',lifecycleLabels[r.lifecycle]??r.lifecycle],['健康',healthStateLabels[r.health]??r.health],['带内IP',r.inbandIp??'—'],['带外IP',r.outbandIp??'—'],['CPU',r.cpu??'—'],['内存',fmtMemory(r.memoryKiB)],['系统内核',r.kernel??'—'],['SN',r.serial??'—'],['UUID',fmtUuid(r.uuid)],['MAC',fmtMac(r.macs)],['绑定模板',r.template??'未绑定'],['来源',r.source],['最近采集时间',fmtTime(r.sampledAt)]]
   return ['| 字段 | 值 |','| --- | --- |',...pairs.map(([k,v])=>`| ${k} | ${escapeCell(v)} |`)].join('\n')
  }
  const header='| 节点 | 生命周期 | 健康 | 带内 IP | 带外 IP | CPU | 内存 | 系统内核 | 操作 |'
  const latest=result.rows.reduce((max,r)=>Math.max(max,r.sampledAt??0),0)
- return [header,'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',...result.rows.map(r=>{
+ const renderRow=(r:AssetFact)=>{
   const lifecycle=lifecycleLabels[r.lifecycle]??r.lifecycle
   const health=healthStateLabels[r.health]??r.health
   const inband=r.inbandIp??'—'
@@ -196,7 +236,19 @@ export function formatAssetFactsTable(result:AssetFactResult){
   const kernel=r.kernel??'—'
   const chip=`@${r.name}`
   return `| ${[chip,lifecycle,health,inband,outband,cpu,memory,kernel,'查看'].map(escapeCell).join(' | ')} |`
- }),'',`共 ${result.rows.length} 台 · 来源：统一资源台账 · 最近采集：${fmtTime(latest||null)}`].join('\n')
+ }
+ if(total>ASSET_TABLE_AGGREGATE_THRESHOLD){
+  const summaryLines=[`共匹配 ${total} 个资产（本地统一资源台账，非实时）。`]
+  if(result.summary){
+   summaryLines.push(`- 生命周期：${formatBreakdown(result.summary.lifecycle,lifecycleLabels)}`)
+   summaryLines.push(`- 健康状态：${formatBreakdown(result.summary.health,healthStateLabels)}`)
+   summaryLines.push(`- 缺带外 IP：${result.summary.missingOutband} 台`)
+  }
+  const preview=result.rows.slice(0,ASSET_TABLE_PREVIEW_ROWS)
+  summaryLines.push('',`以下预览前 ${preview.length} 条：`,header,'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',...preview.map(renderRow),'',`共 ${total} 条（已聚合折叠展示前 ${preview.length} 条）· 来源：统一资源台账 · 最近采集：${fmtTime(latest||null)}`,'如需查看指定 POD/机柜/节点，请指定名称缩小范围；如需完整列表或批量核对，请直接发起任务交由后台执行。')
+  return summaryLines.join('\n')
+ }
+ return [header,'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',...result.rows.map(renderRow),'',`共 ${result.rows.length} 台 · 来源：统一资源台账 · 最近采集：${fmtTime(latest||null)}`].join('\n')
 }
 export function assetAnswerIn(d:Sql,sessionId:string,key:string){
  const result=assetFactsIn(d,sessionId,key)

@@ -373,6 +373,11 @@ export class CredentialVault{
   if(slot.expiresAt<this.now()){this.ephemeralSlots.delete(slotId);return false}
   return true
  }
+
+ /** Drop all in-memory one-time credential slots (e.g., after online DB restore). */
+ clearOnceSecrets():void{
+  this.ephemeralSlots.clear()
+ }
 }
 
 /**

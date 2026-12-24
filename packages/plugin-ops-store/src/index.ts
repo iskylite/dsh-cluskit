@@ -225,6 +225,7 @@ export * from './platform-facts.ts'
 export * from './assistant-local-facts.ts'
 export * from './business-intent.ts'
 export * from './discovery-drafts.ts'
+export * from './mcp-jobs.ts'
 export {enqueueRunIn,projectRunIn} from './task-runs.ts'
 
 export * from './remote-receipt.ts'

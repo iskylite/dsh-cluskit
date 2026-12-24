@@ -12,8 +12,10 @@ const sessionId = 'm2-hard-crash'
 const dshRequire = createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
 const baseRequire = createRequire(dshRequire.resolve('@deepseek-ai/dsh-base/package.json'))
 const load = async (name, require = baseRequire) => import(pathToFileURL(require.resolve(name)).href)
+import { readFileSync } from 'node:fs'
+const expectedPin = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).dependencies['@deepseek-ai/dsh']
 const pin = dshRequire('./package.json').version
-if (pin !== '0.3.0-rc.2') throw new Error(`Unexpected DSH fixture host: ${pin}`)
+if (pin !== expectedPin) throw new Error(`Unexpected DSH fixture host: ${pin} (expected ${expectedPin})`)
 const { Context } = await load('@deepseek-ai/cordis', dshRequire)
 const llm = await load('@deepseek-ai/dsh-llm')
 const ctx = new Context()
@@ -25,6 +27,9 @@ let requests = 0
 // Real pinned DSH services, persistence and AgentLoop; the only fixture is an
 // offline deterministic adapter. No HTTP listener, tools, or real credentials.
 class CrashAdapter extends llm.LlmAdapter {
+  async resolveModel(provider, model) {
+    return { provider, id: model, name: model, context: { contextWindow: 128_000 }, defaultMaxTokens: 1024 }
+  }
   async *stream() {
     requests++
     if (phase === 'restart') throw new Error('restarting the host must not send another request')
@@ -62,9 +67,14 @@ try {
     const tasks = ctx.cluskitDb.tasks
     const taskId = tasks.createTask(sessionId, 'Bound interrupted task')
     tasks.createTask('unrelated-session', 'Unrelated queued task')
-    ctx.cluskitDb.writeTx(db => db.prepare(
-      "INSERT INTO physical_holds(hold_id,physical_key,object_ref,holder_kind,holder_ref,generation,acquired_at) VALUES('hold','fixture-physical','fixture-node','benchmark',?,1,?)",
-    ).run(taskId, Date.now()))
+    ctx.cluskitDb.writeTx(db => {
+      db.prepare(
+        "INSERT OR IGNORE INTO model_routing_policies(policy_id,display_name,mode,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('m2-crash-policy','M2 Crash','single_model','m2-crash-fixture',1,1,?)",
+      ).run(Date.now())
+      db.prepare(
+        "INSERT INTO physical_holds(hold_id,physical_key,object_ref,holder_kind,holder_ref,generation,acquired_at) VALUES('hold','fixture-physical','fixture-node','benchmark',?,1,?)",
+      ).run(taskId, Date.now())
+    })
     tasks.bindTurn(taskId, 1, 1)
     activeHandle.agent.followup(llm.createUserMessage({
       content: [{ type: 'text', text: 'Run the local crash fixture' }], source: { kind: 'user' },

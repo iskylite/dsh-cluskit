@@ -16,17 +16,26 @@ describe('V2 Stage 2 — Permission Matrix, External Sensing & Delivery Sign-off
       evaluateAssistantPolicy({ mode: 'full-access', actionKind: 'pending_debug_batch' }).decision,
     ).toBe('allow')
 
-    // full-access STILL enforces hard redlines
+    // Plan A: full-access allows in_service_disruptive unless user requested plan-first
     expect(
       evaluateAssistantPolicy({ mode: 'full-access', actionKind: 'in_service_disruptive' }),
+    ).toMatchObject({ decision: 'allow', hardRedline: false })
+
+    expect(
+      evaluateAssistantPolicy({ mode: 'auto-review', actionKind: 'in_service_disruptive' }),
     ).toMatchObject({ decision: 'confirm', hardRedline: true })
 
     expect(
       evaluateAssistantPolicy({ mode: 'full-access', actionKind: 'destructive' }),
     ).toMatchObject({ decision: 'confirm', hardRedline: true, requiresRiskCheckbox: true })
 
+    // Plan A: full-access allows delivery_signoff unless user requested plan-first
     expect(
       evaluateAssistantPolicy({ mode: 'full-access', actionKind: 'delivery_signoff' }),
+    ).toMatchObject({ decision: 'allow', hardRedline: false })
+
+    expect(
+      evaluateAssistantPolicy({ mode: 'auto-review', actionKind: 'delivery_signoff' }),
     ).toMatchObject({ decision: 'confirm', hardRedline: true })
 
     // B7 guard: explicit plan-first overrides full-access

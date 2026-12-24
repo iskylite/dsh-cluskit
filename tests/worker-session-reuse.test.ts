@@ -59,7 +59,7 @@ function setupStore(startTime=1_700_000_000_000){
 
 describe('worker session reuse store semantics',()=>{
  it('exposes schema v56 default 1800s and validates configure() values while preserving omitted value',()=>{
-  expect(latestSchemaVersion).toBe(56)
+  expect(latestSchemaVersion).toBeGreaterThanOrEqual(56)
   const {runtime}=setupStore()
   const init=runtime.settings()
   expect(init.workerSessionReuseSec).toBe(DEFAULT_WORKER_SESSION_REUSE_SEC)

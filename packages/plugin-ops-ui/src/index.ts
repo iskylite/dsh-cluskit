@@ -2,7 +2,9 @@ import {assembleWorkingContext,skillComparisonIn} from '@cluskit/plugin-rsi-eval
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {setSandboxMode} from '@deepseek-ai/dsh-sandbox-policy'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
-import {assetFactsIn,deriveTaskDisplayState,reconcileGhostWaitingStateIn,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
+import {assetFactsIn,answerRuntimeQuestionIn,deriveTaskDisplayState,enqueueRunIn,reconcileGhostWaitingStateIn,stampAssistantObjectIn,TaskControl,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
+import {createHash} from 'node:crypto'
+import {executeStageArtifact} from './stage-artifact-runner.ts'
 import {policyState,decodeRoute} from './policy.ts'
 import {toolPurpose} from './mcp-purposes.ts'
 import {confirmFileReview,readPrefix} from './assistant-file-review.ts'
@@ -420,6 +422,7 @@ export class OpsUiRemote extends TypertRemoteService{
    if(this.ctx.cluskitDb.runtime?.isManagedTask(taskId))h.workers.wake()
    else h.wakeFollowup(sessionId)
   }
+  h.changeBus.emit({domains:['general'],sessionIds:[sessionId],taskIds:[taskId]})
   return r
  }
  submitFollowup(input:unknown){
@@ -1170,22 +1173,32 @@ export class OpsUiRemote extends TypertRemoteService{
   })
   return {ok:true,removed}
  }
- confirmStageArtifact(input:unknown){
+ async confirmStageArtifact(input:unknown){
   const q=fields(input,'sessionId','stageId'),sessionId=id(q.sessionId),stageId=id(q.stageId)
   const now=Date.now()
-  return this.ctx.cluskitDb.writeTx(tx=>{
-   const row=tx.prepare('SELECT * FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId) as Record<string,unknown>|undefined
-   if(!row)return fail('stage_not_found')
+  const row=this.ctx.cluskitDb.writeTx(tx=>{
+   const found=tx.prepare('SELECT * FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId) as Record<string,unknown>|undefined
+   if(!found)return fail('stage_not_found')
    tx.prepare("UPDATE mcp_staged_artifacts SET status='staging', updated_at=? WHERE stage_id=?").run(now,stageId)
    tx.prepare(`INSERT INTO assistant_file_milestones
     (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
     VALUES(?,?,?,?,?,'stage','authorized','已确认',?,?,?)`).run(
-    'ms_'+crypto.randomUUID(),sessionId,row.task_id?String(row.task_id):null,row.artifact_id?String(row.artifact_id):null,stageId,
-    `投递授权：已确认投递 ${String(row.filename)} 至 ${String(row.connection_id)}`,
-    JSON.stringify({sha256:row.sha256,sizeBytes:row.size_bytes,stagingRoot:row.staging_root}),now,
+    'ms_'+crypto.randomUUID(),sessionId,found.task_id?String(found.task_id):null,found.artifact_id?String(found.artifact_id):null,stageId,
+    `投递授权：已确认投递 ${String(found.filename)} 至 ${String(found.connection_id)}`,
+    JSON.stringify({sha256:found.sha256,sizeBytes:found.size_bytes,stagingRoot:found.staging_root}),now,
    )
-   return {ok:true,stageId,status:'staging'}
+   return found
   })
+  const staged=await executeStageArtifact(this.ctx,stageId,{stagingRoot:String(row.staging_root??'/var/tmp/cluskit-staging')})
+  return {
+   ok:staged.ok,
+   stageId,
+   status:staged.status,
+   ...(staged.remotePath?{remotePath:staged.remotePath}:{}),
+   dedupHit:staged.dedupHit,
+   ...(staged.errorCode?{errorCode:staged.errorCode}:{}),
+   ...(staged.errorDetail?{errorDetail:staged.errorDetail}:{}),
+  }
  }
  cancelStageArtifact(input:unknown){
   const q=fields(input,'sessionId','stageId'),sessionId=id(q.sessionId),stageId=id(q.stageId)
@@ -1204,17 +1217,27 @@ export class OpsUiRemote extends TypertRemoteService{
    return {ok:true,stageId,status:'cancelled'}
   })
  }
- changeStageDirAndRetry(input:unknown){
+ async changeStageDirAndRetry(input:unknown){
   const q=fields(input,'sessionId','stageId','stagingRoot'),stageId=id(q.stageId),stagingRoot=text(q.stagingRoot,240)
   id(q.sessionId)
   if(!stagingRoot.startsWith('/')||stagingRoot.includes('..')||/[\u0000-\u001f]/.test(stagingRoot))return fail('invalid_staging_root')
   const now=Date.now()
-  return this.ctx.cluskitDb.writeTx(tx=>{
+  this.ctx.cluskitDb.writeTx(tx=>{
    const row=tx.prepare('SELECT stage_id FROM mcp_staged_artifacts WHERE stage_id=?').get(stageId)
    if(!row)return fail('stage_not_found')
-   tx.prepare("UPDATE mcp_staged_artifacts SET staging_root=?, status='pending_confirm', error_code=NULL, error_detail=NULL, updated_at=? WHERE stage_id=?").run(stagingRoot,now,stageId)
-   return {ok:true,stageId,stagingRoot,status:'pending_confirm'}
+   tx.prepare("UPDATE mcp_staged_artifacts SET staging_root=?, status='staging', error_code=NULL, error_detail=NULL, updated_at=? WHERE stage_id=?").run(stagingRoot,now,stageId)
   })
+  const staged=await executeStageArtifact(this.ctx,stageId,{stagingRoot})
+  return {
+   ok:staged.ok,
+   stageId,
+   stagingRoot,
+   status:staged.status,
+   ...(staged.remotePath?{remotePath:staged.remotePath}:{}),
+   dedupHit:staged.dedupHit,
+   ...(staged.errorCode?{errorCode:staged.errorCode}:{}),
+   ...(staged.errorDetail?{errorDetail:staged.errorDetail}:{}),
+  }
  }
  private credVault():CredentialVault{
   const shared=this.ctx.get('opsMcp')?.credentialVault
@@ -1343,22 +1366,69 @@ export class OpsUiRemote extends TypertRemoteService{
    outband:vault.resolveForAsset(objectRef,'outband_bmc'),
   }
  }
+ private resolveTaskAuthQuestions(taskId:string,handle:string,channel:CredentialChannel,persisted:boolean):void{
+  if(!taskId||taskId.startsWith('sch:'))return
+  let sessionId:string|undefined
+  try{
+   const now=Date.now()
+   this.ctx.cluskitDb.writeTx(d=>{
+    const taskRow=d.prepare('SELECT session_id FROM tasks WHERE id=?').get(taskId) as {session_id?:string}|undefined
+    if(!taskRow?.session_id)return
+    sessionId=String(taskRow.session_id)
+    const pendingRows=d.prepare("SELECT question_id,version FROM run_questions WHERE task_id=? AND state='pending' ORDER BY rowid ASC").all(taskId) as Array<{question_id?:unknown;version?:unknown}>
+    const label=channel==='outband_bmc'?'带外 BMC':'带内 SSH'
+    const answer=`已通过安全通道补录${label}凭据（${persisted?'已加密入库':'仅本次使用'}），请使用占位符 {{$secret:${handle}}} 继续执行（严禁索要或输出明文）。`
+    for(const row of pendingRows){
+     const questionId=typeof row.question_id==='string'?row.question_id:''
+     const expectedVersion=Number(row.version)
+     if(!questionId||!Number.isFinite(expectedVersion))continue
+     try{
+      answerRuntimeQuestionIn(d,{
+       sessionId,
+       questionId,
+       expectedVersion,
+       requestKey:`cred-submit:${handle}:${questionId}`,
+       answer,
+      },now)
+     }catch{/* ignore stale question revision */}
+    }
+   })
+  }catch{/* ignore if task/question tables unavailable */}
+  try{
+   const host=this.owner()
+   host.changeBus.emit({domains:['all'],taskIds:[taskId],...(sessionId?{sessionIds:[sessionId]}:{})})
+   host.workers.wake()
+   if(sessionId)void host.cards?.rebuild(sessionId)
+  }catch{/* ignore in minimal RPC harnesses */}
+ }
  /** Dedicated secure RPC (SVG 33): bypasses chat transcript & answerRuntimeQuestion completely. */
  async submitCredential(input:unknown){
   const q=fields(input,'cardId','taskId','channel','mode','credId','username','secret','passphrase','scopeKind','targetRefs','distributeSshKey')
   const channel=q.channel==='outband_bmc'?'outband_bmc':'inband_ssh' as CredentialChannel
   const mode=q.mode==='once'||q.mode==='bind'||q.mode==='reuse'||q.mode==='recover'?q.mode:fail('invalid_ops_ui_request')
   const targetRefs=Array.isArray(q.targetRefs)?q.targetRefs.map(id):[]
+  const taskId=typeof q.taskId==='string'&&q.taskId?id(q.taskId):''
   const vault=this.credVault()
   if(mode==='once'){
    const secret=typeof q.secret==='string'?q.secret:''
    if(!secret)return fail('credential_unavailable')
-   const taskId=id(q.taskId)
+   const username=typeof q.username==='string'&&q.username?q.username:(channel==='outband_bmc'?'admin':'root')
    const slotId=vault.storeOnceSecret({
-    taskId,channel,username:typeof q.username==='string'?q.username:'root',secret,
+    taskId,channel,username,secret,
     ...(typeof q.passphrase==='string'&&q.passphrase?{passphrase:q.passphrase}:{}),targetRefs,
    })
-   try{this.owner().workers.wake()}catch{}
+   // Store non-secret handle metadata ONLY (never plaintext secret).
+   if(taskId&&!taskId.startsWith('sch:')){
+    try{
+     this.ctx.cluskitDb.writeTx(d=>{
+      d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(
+       'task_once_credential:'+taskId,
+       JSON.stringify({slotId,channel,username,targetRefs,createdAt:Date.now()}),
+      )
+     })
+    }catch{/* ignore */}
+   }
+   this.resolveTaskAuthQuestions(taskId,slotId,channel,false)
    return {ok:true,handle:slotId,persisted:false}
   }
   if(mode==='reuse'){
@@ -1366,7 +1436,7 @@ export class OpsUiRemote extends TypertRemoteService{
    const meta=vault.get(credId)
    if(!meta||meta.channel!==channel||meta.status!=='ok')return fail('credential_unavailable')
    for(const ref of targetRefs)vault.bindAsset(ref,channel,credId)
-   try{this.owner().workers.wake()}catch{}
+   this.resolveTaskAuthQuestions(taskId,credId,channel,true)
    return {ok:true,handle:credId,persisted:true}
   }
   if(mode==='recover'){
@@ -1379,7 +1449,7 @@ export class OpsUiRemote extends TypertRemoteService{
     if(meta.channel==='inband_ssh'&&host)return verifySshCredential({host,username:meta.username,password:secret})
     return false
    })
-   if(rec.ok)try{this.owner().workers.wake()}catch{}
+   if(rec.ok)this.resolveTaskAuthQuestions(taskId,credId,channel,true)
    return {ok:rec.ok,handle:credId,resumedSchedules:rec.resumedSchedules}
   }
   const secret=typeof q.secret==='string'?q.secret:''
@@ -1401,7 +1471,7 @@ export class OpsUiRemote extends TypertRemoteService{
   if(q.distributeSshKey===true&&channel==='inband_ssh'){
    distributed=await this.tryDistributeSshKey(saved.credId,username,secret,passphrase,targetRefs)
   }
-  try{this.owner().workers.wake()}catch{}
+  this.resolveTaskAuthQuestions(taskId,saved.credId,channel,true)
   return {ok:true,handle:saved.credId,persisted:true,...(distributed?{distributed}:{})}
  }
  private scheduleStore():DualModeScheduleStore{
@@ -1410,11 +1480,7 @@ export class OpsUiRemote extends TypertRemoteService{
  private scheduleRunner():DualModeScheduleRunner{
   const shared=(this.ctx.cluskitUi as {scheduleRunner?:DualModeScheduleRunner}).scheduleRunner
   if(shared)return shared
-  return new DualModeScheduleRunner({
-   db:this.ctx.cluskitDb,
-   store:this.scheduleStore(),
-   isQuarantined:()=>this.ctx.cluskitDb.getRuntimeState().recovery_quarantine!==0,
-  })
+  return createScheduleRunner(this.ctx,this.scheduleStore(),()=>{try{this.owner().workers.wake()}catch{}})
  }
  listDualModeSchedules(){
   return {items:this.scheduleStore().list()}
@@ -1455,6 +1521,79 @@ export class OpsUiRemote extends TypertRemoteService{
   return {ok:true,item}
  }
 }
+function createScheduleRunner(ctx:Context,scheduleStore:DualModeScheduleStore,wakeWorkers:()=>void):DualModeScheduleRunner{
+ return new DualModeScheduleRunner({
+  db:ctx.cluskitDb,
+  store:scheduleStore,
+  isQuarantined:()=>ctx.cluskitDb.getRuntimeState().recovery_quarantine!==0,
+  isConnectionHealthy:connId=>{
+   try{
+    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT enabled,handshake_state FROM mcp_connections WHERE id=?').get(connId) as {enabled?:number;handshake_state?:string}|undefined)
+    return !!row&&row.enabled===1&&row.handshake_state==='healthy'
+   }catch{return false}
+  },
+  getToolDigest:(connId,toolName)=>{
+   try{
+    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connId,toolName) as {definition_digest?:string}|undefined)
+    return row?.definition_digest
+   }catch{return undefined}
+  },
+  getToolMeta:(connId,toolName)=>{
+   try{
+    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT read_only_hint,destructive_hint FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connId,toolName) as {read_only_hint?:number;destructive_hint?:number}|undefined)
+    if(!row)return undefined
+    const isDestructive=Number(row.destructive_hint)===1
+    const isWrite=isDestructive||Number(row.read_only_hint)!==1
+    return {isWrite,isDestructive}
+   }catch{return undefined}
+  },
+  invokeTool:async(connId,toolName,args,opts)=>{
+   const opsMcp=ctx.get('opsMcp')
+   if(!opsMcp?.invokeScheduledTool)throw new Error('mcp_gateway_unavailable')
+   return opsMcp.invokeScheduledTool(connId,toolName,args,undefined,opts)
+  },
+  dispatchAiTask:async(schedule)=>{
+   try{
+    const now=Date.now()
+    const created=ctx.cluskitDb.writeTx(d=>{
+     const auth=d.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get() as {assistant_session_id?:string}|undefined
+     const binding=auth?.assistant_session_id
+      ?d.prepare('SELECT assistant_id FROM assistant_display_bindings WHERE display_session_id=? ORDER BY revision DESC LIMIT 1').get(auth.assistant_session_id) as {assistant_id?:string}|undefined
+      :undefined
+     if(!auth?.assistant_session_id)return {ok:false as const,error:'assistant_session_unavailable',summary:'尚未绑定主助手会话，无法派发 AI 定时任务。'}
+     const taskTitle=`[定时] ${schedule.name}`.slice(0,240)
+     const newTaskId=TaskControl.createTaskIn(d,auth.assistant_session_id,taskTitle,'general')
+     const rev=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=1').get(newTaskId) as {contract_json?:string}|undefined
+     if(rev?.contract_json){
+      const prev=JSON.parse(String(rev.contract_json)) as Record<string,unknown>
+      const next={
+       ...prev,
+       business:{domain:'general',intent:'execute',workMode:'run'},
+       requirements:schedule.prompt??schedule.name,
+       scheduleId:schedule.scheduleId,
+       schedulePermissionMode:schedule.permissionMode,
+       allowedWriteTools:schedule.allowedWriteTools,
+       mcpConnectionIds:schedule.mcpConnectionIds,
+      }
+      const rawBody=JSON.stringify(next)
+      d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(
+       rawBody,
+       createHash('sha256').update(rawBody).digest('hex'),
+       newTaskId,
+      )
+     }
+     if(binding?.assistant_id)stampAssistantObjectIn(d,'task',newTaskId,binding.assistant_id)
+     enqueueRunIn(d,{taskId:newTaskId,causeKind:'admission',causeRef:schedule.scheduleId,causeVersion:1,stage:'initial',inputIds:[]},now)
+     return {ok:true as const,taskId:newTaskId,summary:`已派发 AI 定时任务（${newTaskId}）。`}
+    })
+    if(created.ok)wakeWorkers()
+    return created
+   }catch(err){
+    return {ok:false,error:'dispatch_failed',summary:err instanceof Error?err.message:String(err)}
+   }
+  },
+ })
+}
 export async function apply(ctx:Context){
  // Metadata-only synchronous classifier for third-party MCP sync. It uses no tools and
  // never changes the ordinary DSH session policy. Classifier failures are recorded by
@@ -1474,23 +1613,7 @@ export async function apply(ctx:Context){
  const host=installOpsUiHost(ctx,cards?{onDisplayBound:sessionId=>cards.rebuild(sessionId)}:{})
  installDesktopLifecycle(ctx,host)
  const scheduleStore=new DualModeScheduleStore(ctx.cluskitDb)
- const scheduleRunner=new DualModeScheduleRunner({
-  db:ctx.cluskitDb,
-  store:scheduleStore,
-  isQuarantined:()=>ctx.cluskitDb.getRuntimeState().recovery_quarantine!==0,
-  isConnectionHealthy:connId=>{
-   try{
-    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT enabled,handshake_state FROM mcp_connections WHERE id=?').get(connId) as {enabled?:number;handshake_state?:string}|undefined)
-    return !!row&&row.enabled===1&&row.handshake_state==='healthy'
-   }catch{return false}
-  },
-  getToolDigest:(connId,toolName)=>{
-   try{
-    const row=ctx.cluskitDb.readTx(tx=>tx.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connId,toolName) as {definition_digest?:string}|undefined)
-    return row?.definition_digest
-   }catch{return undefined}
-  },
- })
+ const scheduleRunner=createScheduleRunner(ctx,scheduleStore,()=>host.workers.wake())
  if(ctx.cluskitDb.controlPlane?.role!=='ui'){
   const handle=scheduleRunner.start(5000)
   ctx.effect(()=>()=>handle.close(),'Cluskit: close dual-mode schedule runner')

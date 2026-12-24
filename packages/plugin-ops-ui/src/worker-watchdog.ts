@@ -153,6 +153,15 @@ export function createWorkerWatchdogMonitor(params:{
   if(callId)inFlightTools.delete(callId)
  }
 
+ function resolveAlertOnlyEvents(){
+  try{
+   const ts=now()
+   store.writeTx(d=>{
+    d.prepare("UPDATE watchdog_events SET action_taken='acknowledged',resolved_at=? WHERE run_id=? AND action_taken='alert_only' AND resolved_at IS NULL").run(ts,claim.runId)
+   })
+  }catch{/* best-effort cleanup */}
+ }
+
  function touch(activity?:WatchdogActivity){
   const ts=activity?.timestamp??now()
   lastActivityAt=ts
@@ -166,6 +175,7 @@ export function createWorkerWatchdogMonitor(params:{
    })
    if(window.length>16)window.splice(0,window.length-16)
    alertedInCooldown=false
+   resolveAlertOnlyEvents()
   }
  }
 
@@ -290,6 +300,7 @@ export function createWorkerWatchdogMonitor(params:{
    closed=true
    inFlightTools.clear()
    clearInterval(timer)
+   resolveAlertOnlyEvents()
   },
  }
 }

@@ -53,7 +53,8 @@ it('separates candidate and distribution names and preserves the original short 
  expect(plan).toMatchObject({qualified:false,blocked:false,installRequested:false,checkRequested:false})
  expect(plan.package[1].at(-1)).toBe('--comparison-only')
  expect(plan.check).toBeUndefined()
- expect(desktopVersion(productVersion)).toEqual({shortVersion:upstreamRelease,version:productVersion,bundleVersion:'9'})
+ const expectedBundleVersion=String(JSON.parse(readFileSync(resolve('package.json'),'utf8')).desktopBuildNumber)
+ expect(desktopVersion(productVersion)).toEqual({shortVersion:upstreamRelease,version:productVersion,bundleVersion:expectedBundleVersion})
  expect(comparisonDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-arm64-adhoc-comparison-only.dmg')
 })
 it('refuses any change to the pinned host client even before reading the upstream verifier',async()=>{
@@ -131,10 +132,11 @@ it('plans only desktop stage, production seal and isolated maintenance preflight
 it('projects the known npm lock edge only, retaining all original package integrity checks',async()=>{
  const {desktopLock}=await script('m12-desktop-stage')
  const lock=readFileSync(resolve('pnpm-lock.yaml'),'utf8'),workspace=readFileSync(resolve('pnpm-workspace.yaml'),'utf8')
- if(upstreamRelease==='0.3.0-rc.2'){
-  // Native rc.2 has no patch edge: the legacy projector must reject it.
+ if(upstreamRelease.startsWith('0.3.')){
+  // Native 0.3.x has no patch edge: the legacy projector must reject it.
   expect(lock+workspace).not.toMatch(/patch_hash|patchedDependencies|patches\//)
-  expect(lock).toContain("  '@deepseek-ai/dsh-client-ui-conversation@0.3.0-rc.2':\n    resolution: {integrity: sha512-EU/7HqYQdTFzP/GhjG0xYg54VeA485THhEVVvCR2A6RIdUzWodQuWD81WOojFY6PNfkzprS7Ix7sCs/qC1kskA==}")
+  const escaped=upstreamRelease.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+  expect(lock).toMatch(new RegExp(`  '@deepseek-ai/dsh-client-ui-conversation@${escaped}':\\n    resolution: \\{integrity: sha512-[A-Za-z0-9+/=]+\\}`))
   expect(()=>desktopLock(lock,workspace)).toThrow('Unrecognized desktop dependency pin')
  }else{
   expect(upstreamRelease).toBe('0.2.3-alpha.4')

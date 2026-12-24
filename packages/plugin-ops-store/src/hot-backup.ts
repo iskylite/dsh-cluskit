@@ -193,19 +193,20 @@ export function importAndRestore(db:OpsDatabase,home:string,archivePath:string):
     const tmpLive=join(cluskitDir,`.ops.db.restore-${randomUUID()}`)
     copyFileSync(join(ext.stage,'cluskit','ops.db'),tmpLive)
     chmodSync(tmpLive,0o600)
-    // Remove stale WAL/SHM files before reopening with the restored database.
-    for(const suffix of ['-wal','-shm']){
-      const side=liveDb+suffix
-      if(existsSync(side))rmSync(side,{force:true})
-    }
-    renameSync(tmpLive,liveDb)
     const cogSrc=join(ext.stage,'cluskit','cognition.sqlite')
-    if(existsSync(cogSrc)){
-      const cogDst=join(cluskitDir,'cognition.sqlite')
-      copyFileSync(cogSrc,cogDst)
-      chmodSync(cogDst,0o600)
-    }
-    db.reopen(liveDb,true)
+    const cogDst=join(cluskitDir,'cognition.sqlite')
+    // Close active SQLite handle before removing WAL/SHM and atomically replacing ops.db.
+    db.withClosedHandle(()=>{
+      for(const suffix of ['-wal','-shm']){
+        const side=liveDb+suffix
+        if(existsSync(side))rmSync(side,{force:true})
+      }
+      renameSync(tmpLive,liveDb)
+      if(existsSync(cogSrc)){
+        copyFileSync(cogSrc,cogDst)
+        chmodSync(cogDst,0o600)
+      }
+    },true)
     const nextGen=db.writeTx(d=>{
       const row=d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()
       const g=Math.max(Number(row?.recovery_generation??0),manifest.generation)+1

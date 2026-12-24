@@ -6,7 +6,7 @@ import * as repeatToolReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
 import * as toolCallTimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 import type {SubagentRun} from '@deepseek-ai/dsh-subagent'
 import {evaluateAssistantPolicy,type AssistantActionKind} from './assistant-permission.ts'
-import {platformFactsSummaryIn,publicToolName} from '@cluskit/plugin-ops-store'
+import {platformFactsSummaryIn,publicToolName,runningMcpJobsIn,readMcpJobsForTaskIn} from '@cluskit/plugin-ops-store'
 import {discoveryReviewNotice as discoveryReview,discoveryPreviewIn,discoveryCounts,unfoldNodeset,DISCOVERY_MAX_TARGETS,MCP_BUSINESS_TIMEOUT_MS,TEXT_OUTPUT_MAX_BYTES} from '@cluskit/plugin-ops-store'
 import {discoveryReference} from './dock-discovery.ts'
 import {prepareFileReview} from './assistant-file-review.ts'
@@ -36,6 +36,8 @@ import {dualSyncCard} from './assistant-intake-cards.ts'
 import {parseAssetTableFile,type ExistingAssetSnapshot} from './asset-table-parser.ts'
 import {DEFAULT_STAGING_ROOT,sanitizeStagingFilename,computeLocalFileSha256} from '@cluskit/plugin-ops-mcp'
 import {resolveUiChangeBus} from './ui-change-bus.ts'
+import {executeStageArtifact} from './stage-artifact-runner.ts'
+type LedgerObservation=Parameters<NonNullable<Context['cluskitLedger']>['identity']['ingestIn']>[1]['observations'][number]
 
 const OFFICE_NATIVE_TOOL_NAMES=['skill','load_workspace_dependencies','document_convert','document_render','document_recalculate'] as const
 
@@ -142,6 +144,9 @@ const stageSchema=z.object({requestKey,kind:z.literal('progress'),publicStage:z.
 const reportSchema=z.object({requestKey,kind:z.enum(['progress','waiting','ready','blocked','failed','dropped']),summary,
  evidenceRefs:z.array(reference).max(16).optional(),waits:z.array(waitSchema).max(8).optional(),targetOutcome:z.object({ok:z.array(key),failed:z.array(key)}).optional(),partialFailure:z.boolean().optional()}).strict()
 const questionSchema=z.object({requestKey,prompt:z.string().min(1).max(4000),options:z.array(z.string().min(1).max(500)).min(1).max(8).optional()}).strict()
+const trackJobSchema=z.object({callId:z.string().min(1).max(128),handle:z.string().min(1).max(256),pollTool:z.string().min(1).max(128),pollArgs:z.record(z.string(),z.unknown()),
+ statePaths:z.array(z.string().min(2).max(200)).max(16).optional(),running:z.array(z.string().min(1).max(128)).max(64).optional(),completed:z.array(z.string().min(1).max(128)).max(64).optional(),
+ failed:z.array(z.string().min(1).max(128)).max(64).optional(),cancelled:z.array(z.string().min(1).max(128)).max(64).optional(),timeoutMs:z.number().int().min(60000).max(7*86400000).optional()}).strict()
 const checkpointSchema=z.object({requestKey,body:z.string().min(1).max(16*1024)}).strict()
 const contextSchema=z.object({materialId:key.optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(32768).optional()}).strict()
 const ackSchema=z.object({requestKey,inputId:key,expectedOwnershipRevision:z.number().int().nonnegative()}).strict()
@@ -328,6 +333,8 @@ export function isBenchmarkExecutionTool(name:string):boolean{
 
 const QUESTION_NEGATIVE_RE=/(?:先不|暂不|不跑|不要|取消|拒绝|停止|终止|放弃|另行授权|稍后再|cancel|reject|deny|abort|stop|decline|\bno\b)/iu
 const QUESTION_AFFIRMATIVE_RE=/(?:同意|批准|确认|允许|继续执行|开始执行|可以执行|立即执行|执行吧|approve|allow|confirm|proceed|\byes\b)/iu
+const RISK_PROMPT_RE=/(?:销毁|破坏|不可逆|删除|重装|格式|停机|重启|风险|destructive|irreversible|high[- ]?risk)/iu
+const CONSUMED_QUESTION_APPROVALS_KEY='consumed_question_approvals:'
 
 export function isAffirmativeQuestionAnswer(answer:string):boolean{
  const s=answer.trim()
@@ -336,12 +343,106 @@ export function isAffirmativeQuestionAnswer(answer:string):boolean{
  return QUESTION_AFFIRMATIVE_RE.test(s)
 }
 
-function hasAnsweredQuestionApproval(store:{readTx:(f:(d:any)=>any)=>any},taskId:string,contractRevision?:number):boolean{
+export interface QuestionApprovalScope{
+ toolName?:string
+ command?:string
+ targetHints?:readonly string[]
+ requiresRiskCheckbox?:boolean
+ consumedIds?:Set<string>
+}
+
+function readConsumedQuestionIds(store:{readTx:(f:(d:any)=>any)=>any},taskId:string):Set<string>{
+ const out=new Set<string>()
+ try{
+  const row=store.readTx((d:any)=>d.prepare('SELECT value FROM assistant_settings WHERE key=?').get(CONSUMED_QUESTION_APPROVALS_KEY+taskId) as {value?:unknown}|undefined)
+  if(typeof row?.value==='string'){
+   const parsed=JSON.parse(row.value)
+   if(Array.isArray(parsed))for(const x of parsed)if(typeof x==='string'&&x)out.add(x)
+  }
+ }catch{/* ignore malformed or missing setting */}
+ return out
+}
+
+function persistConsumedQuestionId(store:{readTx:(f:(d:any)=>any)=>any;writeTx?:(f:(d:any)=>any)=>any},taskId:string,questionId:string):void{
+ try{
+  store.writeTx?.((d:any)=>{
+   const key=CONSUMED_QUESTION_APPROVALS_KEY+taskId
+   const list:string[]=[]
+   try{
+    const row=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get(key) as {value?:unknown}|undefined
+    if(typeof row?.value==='string'){
+     const parsed=JSON.parse(row.value)
+     if(Array.isArray(parsed))for(const x of parsed)if(typeof x==='string'&&x)list.push(x)
+    }
+   }catch{}
+   if(!list.includes(questionId))list.push(questionId)
+   d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(key,JSON.stringify(list.slice(-50)))
+  })
+ }catch{/* ignore persistence failures in minimal harnesses */}
+}
+
+function promptMatchesActionScope(prompt:string,scope:QuestionApprovalScope):boolean{
+ const hay=prompt.toLowerCase()
+ const candidates:string[]=[]
+ if(scope.toolName){
+  const tn=scope.toolName.trim().toLowerCase()
+  if(tn){
+   candidates.push(tn)
+   const idx=tn.indexOf('_')
+   if(idx>0&&tn.length-idx-1>=3)candidates.push(tn.slice(idx+1))
+  }
+ }
+ if(scope.command){
+  const trimmed=scope.command.trim().toLowerCase()
+  if(trimmed){
+   const firstTok=trimmed.split(/\s+/)[0]
+   if(firstTok&&firstTok.length>=3)candidates.push(firstTok)
+   if(trimmed.length>=4)candidates.push(trimmed.slice(0,32))
+  }
+ }
+ if(scope.targetHints){
+  for(const raw of scope.targetHints){
+   const t=raw.trim().toLowerCase()
+   if(t.length>=2)candidates.push(t)
+  }
+ }
+ if(!candidates.length)return false
+ return candidates.some(token=>hay.includes(token))
+}
+
+/**
+ * Single-use, scope-bound approval check replacing the blanket contract-wide bypass.
+ * Requires:
+ *  - latest answered run_question for taskId (+ optional contractRevision)
+ *  - question_id not previously consumed (in-memory AND persisted in assistant_settings)
+ *  - affirmative, non-negative answer
+ *  - prompt explicitly references the tool name, command, or at least one target hint
+ *  - destructive / requiresRiskCheckbox actions require risk/impact wording in prompt
+ */
+export function consumeAnsweredQuestionApproval(
+ store:{readTx:(f:(d:any)=>any)=>any;writeTx?:(f:(d:any)=>any)=>any},
+ taskId:string,
+ contractRevision:number|undefined,
+ scope:QuestionApprovalScope,
+):boolean{
  try{
   const row=store.readTx((d:any)=>contractRevision!==undefined
-   ?d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND contract_revision=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId,contractRevision)
-   :d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId))
-  return typeof row?.answer==='string'&&isAffirmativeQuestionAnswer(row.answer)
+   ?d.prepare("SELECT question_id,prompt,answer FROM run_questions WHERE task_id=? AND contract_revision=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId,contractRevision)
+   :d.prepare("SELECT question_id,prompt,answer FROM run_questions WHERE task_id=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId)) as {question_id?:unknown;prompt?:unknown;answer?:unknown}|undefined
+  if(!row||typeof row.answer!=='string'||typeof row.prompt!=='string'||typeof row.question_id!=='string')return false
+  const questionId=row.question_id
+  if(scope.consumedIds?.has(questionId))return false
+  const persistedConsumed=readConsumedQuestionIds(store,taskId)
+  if(persistedConsumed.has(questionId)){
+   scope.consumedIds?.add(questionId)
+   return false
+  }
+  if(!isAffirmativeQuestionAnswer(row.answer))return false
+  if(!promptMatchesActionScope(row.prompt,scope))return false
+  if(scope.requiresRiskCheckbox&&!RISK_PROMPT_RE.test(row.prompt))return false
+  scope.consumedIds?.add(questionId)
+  persistConsumedQuestionId(store,taskId,questionId)
+  return true
  }catch{return false}
 }
 
@@ -536,9 +637,21 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
   if(settled)stream?.finish()
   else stream?.cancel()
  }
+ /** V2 Patch 3 §7.3: a Run never ends while a runtime-owned MCP job of its task is still running. */
+ function withRunningJobWaits(item:Resident,requestKey:string,report:WorkerReport):WorkerReport{
+  const hostEnded=requestKey.startsWith('host:exit')||requestKey.startsWith('host:watchdog')||requestKey.startsWith('host:failure')
+  if(report.kind!=='ready'&&!(hostEnded&&(report.kind==='failed'||report.kind==='blocked')))return report
+  let jobs:ReturnType<typeof runningMcpJobsIn>=[]
+  try{jobs=store.readTx(d=>runningMcpJobsIn(d,item.ref.taskId))}catch{return report}
+  if(!jobs.length)return report
+  const listed=jobs.map(j=>`${j.originTool}（${j.handle}）`).join('、')
+  return {kind:'waiting',summary:normalizeEscapedNewlines(report.summary)+`\n\n> 后台作业 ${listed} 仍在远端执行，运行时已挂起本任务并持续轮询，作业结束后将自动续跑并汇报最终结果。`,
+   ...(report.evidenceRefs?.length?{evidenceRefs:report.evidenceRefs}:{}),
+   waits:jobs.map(j=>({kind:'external_operation' as const,targetRef:'mcp_job:'+j.jobId,targetVersion:j.version,deadlineAt:j.deadlineAt+3600000}))}
+ }
  function persistReport(item:Resident,requestKey:string,report:WorkerReport){
   if(!runtime)throw Error('assistant_worker_unavailable')
-  let normalized=report
+  let normalized=withRunningJobWaits(item,requestKey,report)
   if(report.kind==='ready'&&(!report.evidenceRefs||!report.evidenceRefs.length)){
    const calls=store.readTx(tx=>tx.prepare(`SELECT call_id FROM mcp_connection_calls WHERE session_id=? AND status IN ('ok','succeeded') ORDER BY rowid DESC LIMIT 8`).all(item.ref.executionSessionId).map(r=>'mcp:'+String(r.call_id)))
    if(calls.length)normalized={...report,evidenceRefs:calls}
@@ -609,6 +722,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     const needsOfficeTools=boundArts.metadata.some(a=>a.kind==='document'||a.kind==='table')
     for(const name of workspaceToolNames)allowedTools.add(name)
     for(const suffix of ['spawn_subagent','wait_subagent','read_subagent_result'])allowedTools.add('assistant_worker_'+suffix)
+    if(!domains&&!review)allowedTools.add('assistant_worker_track_job')
     if(deterministicDomain)allowedTools.add('assistant_worker_propose_task')
     if(terminalHandoff)allowedTools.add('assistant_worker_terminal_handoff')
     if(capability.domain==='discovery'){
@@ -1011,6 +1125,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       }
       const row=store.readTx((d:any)=>d.prepare('SELECT * FROM assistant_attachments WHERE artifact_id=? AND status!=?').get(q.artifactId,'deleted') as Record<string,unknown>|undefined)
       if(!row)return {ok:false,error:'artifact_not_found',hint:'未找到指定 artifactId。'}
+      const attachmentsSvc=ctx.get('attachments') as {fileHostPath?:(ref:{attachmentId:string;name?:string;mimeType?:string;bytes?:number})=>string|undefined}|undefined
+      const filePath=attachmentsSvc?.fileHostPath?.({attachmentId:String(row.native_attachment_id),name:String(row.filename),mimeType:String(row.mime_type),bytes:Number(row.size_bytes)})??null
       const safeName=sanitizeStagingFilename(String(row.filename))
       const sha256=String(row.sha256)
       const sizeBytes=Number(row.size_bytes)
@@ -1019,12 +1135,24 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        d.prepare("UPDATE assistant_attachments SET task_id=COALESCE(task_id,?),status='staging' WHERE artifact_id=?").run(claim.taskId,q.artifactId)
        d.prepare(`INSERT INTO mcp_staged_artifacts
         (stage_id,artifact_id,connection_id,task_id,local_path,filename,size_bytes,sha256,remote_path,staging_root,status,error_code,error_detail,ttl_expires_at,created_at,updated_at)
-        VALUES(?,?,?,?,NULL,?,?,?,?,?,'staging',NULL,NULL,?,?,?)`).run(
-        stageId,q.artifactId,q.connectionId,claim.taskId,safeName,sizeBytes,sha256,remotePath,root,now+24*3600*1000,now,now,
+        VALUES(?,?,?,?,?,?,?,?,?,?,'staging',NULL,NULL,?,?,?)`).run(
+        stageId,q.artifactId,q.connectionId,claim.taskId,filePath,safeName,sizeBytes,sha256,remotePath,root,now+24*3600*1000,now,now,
        )
       })
-      bus.emitProgress({key:stageId,taskId:claim.taskId,artifactId:q.artifactId!,stageId,step:'local_hash',transferredBytes:0,totalBytes:sizeBytes,percent:0,speedBps:0,etaSec:null,at:now})
-      return {ok:true,stageId,artifactId:q.artifactId,connectionId:q.connectionId,remotePath,sha256,sizeBytes,status:'staging'}
+      const staged=await executeStageArtifact(ctx,stageId,{stagingRoot:root})
+      return {
+       ok:staged.ok,
+       stageId,
+       artifactId:q.artifactId,
+       connectionId:q.connectionId,
+       ...(staged.remotePath?{remotePath:staged.remotePath}:{}),
+       sha256:staged.sha256??sha256,
+       sizeBytes:staged.sizeBytes??sizeBytes,
+       status:staged.status,
+       dedupHit:staged.dedupHit,
+       ...(staged.errorCode?{errorCode:staged.errorCode}:{}),
+       ...(staged.errorDetail?{errorDetail:staged.errorDetail}:{}),
+      }
      }})
     if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_parse_asset_table',description:'确定性解析资产表格附件（.csv/.tsv/.xlsx/.xls/.ods）。自动识别多行/合并大类表头（支持显式传 headerRow 覆盖，1-based）、中英文列名（含 ipv4_addr 等别名）、校验 IP、去重 SN 并与 ops_assets 增量比对；仅返回精简统计与异常样本（严禁将多 MB 原文灌入上下文）。若存在多 Sheet 或列歧义，请用 assistant_worker_question 一次性追问。',
      parameters:{type:'object',properties:{artifactId:{type:'string'},sheetName:{type:'string'},headerRow:{type:'integer',minimum:1,maximum:50},columnOverrides:{type:'object',additionalProperties:{type:'string'}},stageBatch:{type:'boolean'},admitMode:{type:'string',enum:['direct','probe_first']}},required:['artifactId'],additionalProperties:false},output:jsonOutput,
@@ -1054,17 +1182,58 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
         existingAssets,
        })
        const now=Date.now()
-       const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,headerRow:parsed.headerRow,autoDetectedHeaderRow:parsed.autoDetectedHeaderRow,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined}
+       let stagedBatchId:string|undefined
+       let stagedCandidateCount=0
+       const shouldStage=Boolean(q.stageBatch&&!parsed.needsColumnClarification&&parsed.rows.length>0)
+       const ledger=shouldStage?ctx.get('cluskitLedger'):undefined
+       const observations:LedgerObservation[]=shouldStage?parsed.rows.map(r=>({
+        channel:'inband_ssh' as const,
+        sampledAt:now,
+        kind:'node' as const,
+        ...(r.hostname?{hostname:r.hostname}:{}),
+        ...(r.hostname||r.inbandIp?{target:r.hostname??r.inbandIp}:{}),
+        ...(r.inbandIp?{address:r.inbandIp}:{}),
+        ...(r.sn?{serial:r.sn}:{}),
+        sourceKey:'table:'+q.artifactId,
+        health:'unknown' as const,
+        details:{
+         ...(r.model?{model:r.model}:{}),
+         ...(r.role?{nodeType:r.role}:{}),
+         ...(r.bmcIp?{bmcAddress:r.bmcIp}:{}),
+         ...(r.pod?{superpodProduct:r.pod}:{}),
+         ...(r.hostname?{reportedHostname:r.hostname}:{}),
+        },
+       })):[]
+       if(shouldStage&&ledger){
+        stagedBatchId=`table:${q.artifactId}:${now}`
+       }
+       const summaryPayload={stats:parsed.stats,sheetName:parsed.sheetName,sheets:parsed.sheets,headerRow:parsed.headerRow,autoDetectedHeaderRow:parsed.autoDetectedHeaderRow,columnMapping:parsed.columnMapping,admitMode:q.admitMode??'probe_first',stagedAt:q.stageBatch?now:undefined,...(stagedBatchId?{batchId:stagedBatchId}:{})}
        store.writeTx((d:any)=>{
-        d.prepare("UPDATE assistant_attachments SET status='parsed',task_id=COALESCE(task_id,?),summary_json=? WHERE artifact_id=?").run(claim.taskId,JSON.stringify(summaryPayload),q.artifactId)
+        if(stagedBatchId&&ledger){
+         const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation??1)
+         const requestKey=`table-import:${claim.taskId}:${q.artifactId}:${now}`
+         const remoteScanId=`table-import:${q.artifactId}`
+         d.prepare(`INSERT INTO discovery_scan_leases
+          (lease_id,plan_id,request_key,remote_scan_id,generation,outcome_unknown,lease_expires_at,settled_at,provider_id,provider_revision,scheduled_at_utc,binding_json,version)
+          VALUES(?,NULL,?,?,?,0,?,?,NULL,NULL,?,?,1)`).run(
+          stagedBatchId,requestKey,remoteScanId,gen,now+3600_000,now,now,
+          JSON.stringify({kind:'asset_table',artifactId:q.artifactId,admitMode:q.admitMode??'probe_first',taskId:claim.taskId}),
+         )
+         const ingested=ledger.identity.ingestIn(d,{batchId:stagedBatchId,observations,receivedAt:now,allowEnrichment:false})
+         stagedCandidateCount=ingested.candidateCount
+        }
+        d.prepare("UPDATE assistant_attachments SET status='parsed',task_id=COALESCE(task_id,?),summary_json=? WHERE artifact_id=?").run(claim.taskId,JSON.stringify({...summaryPayload,...(stagedBatchId?{stagedCandidateCount}:{})}),q.artifactId)
         d.prepare(`INSERT INTO assistant_file_milestones
          (milestone_id,session_id,task_id,artifact_id,stage_id,module,kind,status,summary,metrics_json,created_at)
          VALUES(?,?,?,?,NULL,'parse','parsed','成功',?,?,?)`).run(
          'ms_'+randomUUID(),claim.sourceSessionId,claim.taskId,q.artifactId,
-         `表格解析：${String(row.filename)}（表头第 ${parsed.headerRow} 行，共 ${parsed.stats.totalRows} 行，新增 ${parsed.stats.newCount}，异常 ${parsed.stats.invalidCount}）`,
-         JSON.stringify(parsed.stats),now,
+         `表格解析：${String(row.filename)}（表头第 ${parsed.headerRow} 行，共 ${parsed.stats.totalRows} 行，新增 ${parsed.stats.newCount}，异常 ${parsed.stats.invalidCount}${stagedBatchId?`，已暂存 ${stagedCandidateCount} 个候选`:''}）`,
+         JSON.stringify({...parsed.stats,...(stagedBatchId?{batchId:stagedBatchId,stagedCandidateCount}:{})}),now,
         )
        })
+       if(stagedBatchId){
+        resolveUiChangeBus(ctx).emit({domains:['all'],taskIds:[claim.taskId],sessionIds:[claim.sourceSessionId]})
+       }
        return {
         ok:true,
         artifactId:q.artifactId,
@@ -1082,6 +1251,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
         anomalies:parsed.anomalies,
         sampleRows:parsed.sampleRows,
         stagedBatchReady:Boolean(q.stageBatch&&!parsed.needsColumnClarification),
+        ...(stagedBatchId?{batchId:stagedBatchId,stagedCandidateCount}:{}),
         admitMode:q.admitMode??'probe_first',
        }
       }catch(err){
@@ -1219,6 +1389,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
    })
    if(capability){
     const nudge={bashNudgeShown:false}
+    const consumedQuestionIds=new Set<string>()
     agentCtx.on('tools/pre-execute',async(exec,next)=>{
      if(closed||exec.agent!==agent||!allowedTools.has(exec.name))return next()
      const tool=capability.byPublic.get(exec.name)
@@ -1235,11 +1406,20 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const isBenchTool=!!tool&&isBenchmarkExecutionTool(tool.toolName)
      const write=tool&&!readOnlyInvocation&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
      let actionKind:AssistantActionKind|undefined
-     const resolveAsk=(askDecision:Extract<PolicyPreDecision,{kind:'ask'}>,kindForAsk:AssistantActionKind|undefined):PolicyPreDecision=>{
-      if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&hasAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision))return undefined
+     let policyRequiresRiskCheckbox=false
+     const resolveAsk=(askDecision:Extract<PolicyPreDecision,{kind:'ask'}>,kindForAsk:AssistantActionKind|undefined,riskCheckbox=policyRequiresRiskCheckbox):PolicyPreDecision=>{
+      const targetHints=targetTextsFromArgs(exec.arguments)
+      if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&consumeAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision,{
+       toolName:tool?.toolName??exec.name,
+       ...(command?{command}:{}),
+       targetHints,
+       requiresRiskCheckbox:riskCheckbox,
+       consumedIds:consumedQuestionIds,
+      }))return undefined
       if(capability.mode==='read-only'||external||kindForAsk==='delivery_signoff')
        return {kind:'deny',reason:`${askDecision.reason}（该操作不可通过后台 Worker 的 assistant_worker_question 放行，请调用 assistant_worker_report({kind:"blocked",...}) 交由主助手发起专用确认或人工处理）`}
-      return {kind:'deny',reason:`${askDecision.reason}（后台 Worker 写/压测操作需在主对话区确认，请先调用 assistant_worker_question 向用户列明目标节点与操作参数并等待确认，待用户同意后再执行）`}
+      const riskNote=riskCheckbox?'并明确说明破坏性/不可逆风险':''
+      return {kind:'deny',reason:`${askDecision.reason}（后台 Worker 写/压测操作需在主对话区逐次确认，请先调用 assistant_worker_question 向用户列明工具名、目标节点与操作参数${riskNote}并等待确认；每次同意仅放行一次对应操作）`}
      }
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
@@ -1253,9 +1433,10 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        :tool.destructiveHint?'destructive'
        :'write_mcp'
       const policy=evaluateAssistantPolicy({mode:capability.mode,userRequestedPlanFirst:planFirst,actionKind,command:command??''})
+      policyRequiresRiskCheckbox=policy.requiresRiskCheckbox
       if(policy.decision==='deny')return {kind:'deny',reason:policy.reason}
       if(policy.decision==='confirm'&&policy.hardRedline){
-       const resolved=resolveAsk({kind:'ask',reason:policy.reason,displayReason:{zh:policy.reason,en:policy.reason}},actionKind)
+       const resolved=resolveAsk({kind:'ask',reason:policy.reason,displayReason:{zh:policy.reason,en:policy.reason}},actionKind,policy.requiresRiskCheckbox)
        return resolved??next()
       }
      }
@@ -1266,7 +1447,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const extraRoots=[...(workerSpillDir?[workerSpillDir]:[]),...boundArts.readRoots]
      const decision=capabilityToolDecision(exec,capability,nudge,cwd,store,extraRoots)
      if(decision?.kind==='ask'){
-      const resolved=resolveAsk(decision,actionKind)
+      const resolved=resolveAsk(decision,actionKind,policyRequiresRiskCheckbox)
       return resolved??next()
      }
      if(decision)return decision
@@ -1326,12 +1507,23 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        AND NOT EXISTS(SELECT 1 FROM run_questions q WHERE q.task_id=r.task_id)`)
      .get(claim.taskId,claim.runId,candidate.inputId,claim.sourceSessionId,'assistant:'+claim.sourceSessionId,candidate.content))
    const scopeAdvice=reviewOnly?`这是单次人工复核委托。先用 assistant_worker_context({}) 核读原话，再只用 assistant_worker_question 请用户复核计划来源、版本和目标。prompt 只写“${discoveryReview}”，不用选项。计划是宿主保存的记录，不是附件；材料为空不代表缺少计划。不要索要计划原文、地址、路径或摘要。不得代选目标、批准、扫描或断言已匹配，不报 blocked 或 ready。答复问题不批准扫描。`:'先核对本次原始要求；只给了节点、连接或限制条件，却没有说明要查询什么时，请简短询问缺少的查询项。不能为了补齐要求自动套用场景、替用户指定目标或把连接别名当作版本号。'
+   let onceCredNote=''
+   try{
+    const rawOnce=store.readTx((d:any)=>d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('task_once_credential:'+claim.taskId) as {value?:unknown}|undefined)
+    if(typeof rawOnce?.value==='string'){
+     const meta=JSON.parse(rawOnce.value) as {slotId?:string;channel?:string;username?:string;targetRefs?:string[]}
+     if(meta?.slotId&&ctx.get('opsMcp')?.credentialVault?.hasOnceSecret?.(meta.slotId)){
+      onceCredNote=`\n【一次性凭据已就绪】用户已通过安全通道录入 ${meta.channel==='outband_bmc'?'带外 BMC':'带内 SSH'} 临时凭据（用户名：${meta.username??'root'}），请在调用工具需要凭据参数时直接使用占位符 {{$secret:${meta.slotId}}}（网关会在网络发送前最后一跳解密替换并即刻销毁；严禁猜测或向用户索要明文）。`
+     }
+    }
+   }catch{/* ignore missing once credential metadata */}
    item.allowDirectTextReport=!domains&&!review&&!reviewOnly
-   if(!domains)agentCtx.systemPrompt.section({name:'cluskit-task-worker',order:20,text:`你是独立运维任务 Worker，只负责 task=${claim.taskId}，run=${claim.runId}。
+   if(!domains)agentCtx.systemPrompt.section({name:'cluskit-task-worker',order:20,text:`你是独立运维任务 Worker，只负责 task=${claim.taskId}，run=${claim.runId}。${onceCredNote}
 原始要求与获准输入由本次固定消息及 assistant_worker_context 提供；不得自行猜测未提供的其他任务或现场事实；若上下文中【同会话近期任务结论（只读背景）】已明确给出用户本轮指代的目标集合或前序排查结论，优先直接基于该结论衔接执行，不要退化到未指定目标时的默认资产子图重复排查（仅在时效不明、对象有歧义或用户明确要求重新核实时才复核对应目标）。
 先读取本任务上下文，按已有证据工作。${capability?capabilityPrompt(capability,actionEnabled):'你没有 shell、设备写入、外部网络或任意文件工具。'}
 ${scopeAdvice}
 需要资料或人工决定时调用 assistant_worker_question，它会持久等待并释放执行资源；不得反复询问或自造答案。
+后台作业（通用，适用于任何 MCP）：调用会在远端发起异步/长时作业时（回执返回作业句柄且状态未结束），若回执末尾出现「后台作业已接管」提示，表示运行时已登记并会自动只读轮询，你必须立即按提示调用 assistant_worker_report({kind:"waiting",waits:[{kind:"external_operation",targetRef:"mcp_job:<id>",targetVersion:1}]}) 挂起；若未出现该提示但你判断确属后台作业，先调用 assistant_worker_track_job 申报再挂起。严禁在回合内用 wait_ms/timeout 等阻塞参数或反复调用状态/事件工具等待作业结束（会被运行时拒绝并浪费调用预算）。作业结束后你会被自动续跑，恢复上下文的 waitEvidence[].outcomeSummary 给出远端终态与摘要，再按需读取一次结果并汇报；远端失败时据此诊断或经 assistant_worker_question 请求重试确认。
 汇报与结束方式（方案 A）：
 - **正常完成 / 只读分析 / 常规汇报**：完成排查或执行后，**直接输出完整的 Markdown 结论正文并自然结束回合即可**，系统会自动采纳你的最终回复作为完成报告（ready）并关联本次工具证据，无需再把长篇正文塞进 assistant_worker_report。
 - **特殊状态或结构化回执才调用工具**：需要用户拍板/选择/补充信息或确认方案时调用 assistant_worker_question；需要挂载外部异步等待（kind:"waiting" 且带 waits）、明确受阻（kind:"blocked"）、执行失败（kind:"failed"）、放弃（kind:"dropped"）、上报阶段进度（kind:"progress"），或需要提交多节点分项成败（targetOutcome/partialFailure）时调用 assistant_worker_report；需要提出写变更动作提案时调用 assistant_worker_propose_action；无法经办 own 输入时调用 assistant_worker_handback。
@@ -1454,6 +1646,10 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
         jobs.push({sourceKind:'ops_operation',id:String(o.operation_id),remoteJobId:typeof o.remote_job_id==='string'?o.remote_job_id:null,state,reason:eff,updatedAt:Number(o.last_poll_at??o.created_at??0)})
        }
       }catch{}
+      try{
+       for(const j of readMcpJobsForTaskIn(tx,claim.taskId))
+        jobs.push({sourceKind:'mcp_job',id:'mcp_job:'+String(j.job_id),remoteJobId:String(j.handle),state:String(j.state),reason:typeof j.remote_state==='string'?j.remote_state:typeof j.last_poll_error==='string'?j.last_poll_error:null,pollCount:Number(j.poll_count??0),updatedAt:Number(j.updated_at??j.created_at??0)})
+      }catch{}
       return jobs
      })
      const enriched={...baseContext,...(boundArts.metadata.length?{attachments:boundArts.metadata}:{}),...(externalJobs.length?{externalJobs}:{})}
@@ -1516,6 +1712,25 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      // review copy and choices must not imply a grant or request a file upload.
      const question=reviewOnly?{prompt:discoveryReview}:{prompt:normalizeEscapedNewlines(q.prompt),...q.options===undefined?{}:{options:q.options}}
      return persistReport(item,q.requestKey,{kind:'waiting',summary:'等待用户决定：'+question.prompt,question})
+    }})
+   // V2 Patch 3 §7.3 L2: semantic declaration of an async job the runtime did not recognise automatically.
+   if(!domains&&!review&&allowedTools.has('assistant_worker_track_job'))agentCtx.tools.register({name:'assistant_worker_track_job',
+    description:'仅当某次 MCP 调用已在远端发起异步/后台作业（回执含作业句柄且尚未结束），而回执中没有出现「后台作业已接管」提示时调用：申报该作业，由运行时用同连接只读工具自动轮询至终态。成功后按返回提示调用 assistant_worker_report(kind:"waiting") 挂起，禁止在回合内循环查询。',
+    parameters:{type:'object',properties:{
+     callId:{type:'string',description:'发起作业的那次 MCP 调用回执 callId'},
+     handle:{type:'string',description:'回执中的远端作业句柄（如 task_id / job_id 的值）'},
+     pollTool:{type:'string',description:'同一 MCP 连接下用于查询作业状态的只读工具原始名（非 public 名前缀）'},
+     pollArgs:{type:'object',description:'查询参数，作业句柄处写 "{handle}"',additionalProperties:true},
+     statePaths:{type:'array',items:{type:'string'},description:'可选：查询回执中状态字段 JSON 路径，如 ["$.state"]'},
+     running:{type:'array',items:{type:'string'}},completed:{type:'array',items:{type:'string'}},failed:{type:'array',items:{type:'string'}},cancelled:{type:'array',items:{type:'string'}},
+     timeoutMs:{type:'integer',description:'可选：作业最长等待毫秒数（默认 6 小时）'}},
+     required:['callId','handle','pollTool','pollArgs'],additionalProperties:false},output:jsonOutput,
+    async execute(raw){
+     assert(claim)
+     const q=trackJobSchema.parse(raw)
+     const gw=ctx.get('opsMcp') as {declareJob?:(sessionId:string,q:unknown)=>Promise<unknown>}|undefined
+     if(!gw?.declareJob)throw Error('mcp_job_tracker_unavailable')
+     return gw.declareJob(claim.executionSessionId,q)
     }})
    try{
     await agentCtx.plugin(toolCallTimeoutPolicy)

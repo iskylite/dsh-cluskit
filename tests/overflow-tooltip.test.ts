@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   computeOverflowTipPosition,
   findClippedOverflowTarget,
+  findIconButtonTooltipTarget,
   isCluskitOverflowScope,
 } from '../packages/plugin-ops-ui/client/overflow-tooltip.tsx'
 
@@ -235,5 +236,65 @@ describe('assistant-activities drawer integration', () => {
     expect(src).toContain('className="cluskit-flow-node-label-text"')
     expect(src).not.toMatch(/className="cluskit-flow-node-label"[^>]*title=\{rowTitle\}/u)
     expect(src).not.toMatch(/className="cluskit-flow-node-label"[^>]*title=\{subTitle\}/u)
+  })
+})
+
+describe('findIconButtonTooltipTarget', () => {
+  it('matches icon-only Cluskit buttons using priority data-overflow-label > stashed > title > aria-label', () => {
+    const withAll = makeEl({
+      childElementCount: 1,
+      textContent: '  ',
+      closest: { button: true, '[class*="cluskit-"]': true },
+      attrs: { 'data-overflow-label': '显式标签', 'data-cluskit-stashed-title': '暂存标签', title: '原生title', 'aria-label': '无障碍标签' },
+    })
+    expect(findIconButtonTooltipTarget(withAll as unknown as EventTarget)).toEqual({ el: withAll, label: '显式标签' })
+
+    const withTitle = makeEl({
+      childElementCount: 1,
+      textContent: '',
+      closest: { button: true, '[class*="cluskit-"]': true },
+      attrs: { title: '查看资产详情', 'aria-label': '查看详情' },
+    })
+    expect(findIconButtonTooltipTarget(withTitle as unknown as EventTarget)).toEqual({ el: withTitle, label: '查看资产详情' })
+
+    const withAriaOnly = makeEl({
+      childElementCount: 1,
+      textContent: '',
+      closest: { button: true, '[class*="ck-"]': true },
+      attrs: { 'aria-label': '刷新列表' },
+    })
+    expect(findIconButtonTooltipTarget(withAriaOnly as unknown as EventTarget)).toEqual({ el: withAriaOnly, label: '刷新列表' })
+  })
+
+  it('skips buttons with visible text, managed wrappers, aria-describedby, or outside Cluskit scope', () => {
+    const withText = makeEl({
+      childElementCount: 1,
+      textContent: '刷新',
+      closest: { button: true, '[class*="cluskit-"]': true },
+      attrs: { title: '刷新数据' },
+    })
+    const managed = makeEl({
+      childElementCount: 1,
+      textContent: '',
+      closest: { button: true, '[data-cluskit-overflow-managed]': true, '[class*="cluskit-"]': true },
+      attrs: { title: '已托管按钮' },
+    })
+    const described = makeEl({
+      childElementCount: 1,
+      textContent: '',
+      closest: { button: true, '[class*="cluskit-"]': true },
+      attrs: { 'aria-describedby': 'tip-1', title: '已有提示' },
+    })
+    const outside = makeEl({
+      childElementCount: 1,
+      textContent: '',
+      closest: { button: true },
+      attrs: { title: '宿主按钮' },
+    })
+
+    expect(findIconButtonTooltipTarget(withText as unknown as EventTarget)).toBeNull()
+    expect(findIconButtonTooltipTarget(managed as unknown as EventTarget)).toBeNull()
+    expect(findIconButtonTooltipTarget(described as unknown as EventTarget)).toBeNull()
+    expect(findIconButtonTooltipTarget(outside as unknown as EventTarget)).toBeNull()
   })
 })

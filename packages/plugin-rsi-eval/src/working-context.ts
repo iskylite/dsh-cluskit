@@ -14,6 +14,8 @@ export interface WorkingContextInput {
   /** Soft token budget for promptBlock; caller may tighten it for constrained models. */
   tokenBudget?: number
   inputWatermark?: unknown
+  /** Exclude tool calls emitted by this execution session (already present in its native history). */
+  excludeSessionId?: string
 }
 
 export interface UModelAssetSummary {
@@ -811,18 +813,22 @@ function buildWorkerArchive(
   }
 
   const toolCalls: WorkerArchiveSummary['toolCalls'] = []
+  const excludeSid = input.excludeSessionId ?? null
   const callRows = safeAll(
     tx,
     `SELECT c.call_id, c.connection_id, c.tool_name, c.public_name, c.status, c.truncated,
             c.created_at, c.preview_text, c.args_redacted_json, c.outcome_unknown
      FROM mcp_connection_calls c
-     WHERE c.session_id=? OR (? IS NOT NULL AND c.session_id IN (
+     WHERE (c.session_id=? OR (? IS NOT NULL AND c.session_id IN (
        SELECT a.execution_session_id FROM run_assignments a WHERE a.task_id=?
-     ))
+     )))
+       AND (? IS NULL OR c.session_id <> ?)
      ORDER BY c.created_at DESC, c.call_id DESC LIMIT 50`,
     input.sessionId,
     input.taskId ?? null,
     input.taskId ?? '',
+    excludeSid,
+    excludeSid,
   )
   if (callRows.length) {
     addSource('mcp_connection_calls')

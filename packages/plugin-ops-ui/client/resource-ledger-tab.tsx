@@ -828,17 +828,17 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
        <dt>带外 BMC IP</dt><dd className="mono">{chosen.outband_ip||'缺带外'} {chosen.manual_fields?.includes('address')?<Tag tone="outline">手工录入</Tag>:null}</dd>
        <dt>带内认证</dt><dd style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
         <Tag tone={assetAuth.inband?.status==='auth_failed'?'danger':assetAuth.inband?'success':'warning'}>{assetAuth.inband?`${assetAuth.inband.username} · ${assetAuth.inband.sourceLevel==='node'?'节点覆盖':'继承自 '+assetAuth.inband.sourceLevel}`:'未配置 · 运行时补录'}</Tag>
-        <select aria-label="覆盖带内凭据" value={assetAuth.inband?.credId??''} onChange={e=>void bindChosenCred('inband_ssh',e.target.value)} style={{height:24,fontSize:11,borderRadius:5,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 4px'}}>
-         <option value="">切换/覆盖凭据…</option>
-         {vaultCreds.filter(c=>c.channel==='inband_ssh').map(c=><option key={c.credId} value={c.credId}>{c.name}（{c.username}）</option>)}
-        </select>
+        <DshSelect label="覆盖带内凭据" value={assetAuth.inband?.credId??''} onChange={v=>void bindChosenCred('inband_ssh',v)} options={[
+         {value:'',label:'切换/覆盖凭据…'},
+         ...vaultCreds.filter(c=>c.channel==='inband_ssh').map(c=>({value:c.credId,label:`${c.name}（${c.username}）`})),
+        ]}/>
        </dd>
        <dt>带外认证</dt><dd style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
         <Tag tone={assetAuth.outband?.status==='auth_failed'?'danger':assetAuth.outband?'success':'warning'}>{assetAuth.outband?`${assetAuth.outband.username} · ${assetAuth.outband.sourceLevel==='node'?'节点覆盖':'继承自 '+assetAuth.outband.sourceLevel}`:'未配置 · 运行时补录'}</Tag>
-        <select aria-label="覆盖带外凭据" value={assetAuth.outband?.credId??''} onChange={e=>void bindChosenCred('outband_bmc',e.target.value)} style={{height:24,fontSize:11,borderRadius:5,border:'1px solid var(--dsh-border,#d1d5db)',padding:'0 4px'}}>
-         <option value="">切换/覆盖凭据…</option>
-         {vaultCreds.filter(c=>c.channel==='outband_bmc').map(c=><option key={c.credId} value={c.credId}>{c.name}（{c.username}）</option>)}
-        </select>
+        <DshSelect label="覆盖带外凭据" value={assetAuth.outband?.credId??''} onChange={v=>void bindChosenCred('outband_bmc',v)} options={[
+         {value:'',label:'切换/覆盖凭据…'},
+         ...vaultCreds.filter(c=>c.channel==='outband_bmc').map(c=>({value:c.credId,label:`${c.name}（${c.username}）`})),
+        ]}/>
        </dd>
        <dt>CPU / 内存</dt><dd>{chosen.cpu||'未采集'} / {fmtMemory(chosen.memory_kib)}</dd>
        <dt>主板 SN</dt><dd className="mono">{chosen.serial||'缺少有效物理标识'} {chosen.manual_fields?.includes('serial')?<Tag tone="outline">手工录入</Tag>:null}</dd>

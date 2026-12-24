@@ -36,7 +36,7 @@ export const activitySourceLabels: Record<ActivitySource, string> = {
 }
 export const activityStatusLabels: Record<ActivityStatus, string> = {
   registered: '已登记', triggered: '已触发', accepted: '已受理', proposed: '已提案',
-  waiting: '等待确认', running: '运行中', dispatched: '已派发', received: '已接收',
+  waiting: '等待处理', running: '运行中', dispatched: '已派发', received: '已接收',
   partial: '部分返回', verified: '已核实', unknown: '结果未知', failed: '失败',
   cancelled: '已取消', replied: '已回复', observed: '仅观察', completed: '已完成',
 }

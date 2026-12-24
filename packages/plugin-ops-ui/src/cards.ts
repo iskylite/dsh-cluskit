@@ -17,6 +17,7 @@ import {actOnCard,cardAuthority,cardSnapshot,kinds,makeProof,proof,type CardActi
 import {privateAccess,assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql,discoveryPreviewIn,DISCOVERY_MAX_TARGETS} from '@cluskit/plugin-ops-store'
 import {extractV2BenchProjection} from './bench-parser.ts'
 import {resolveUiChangeBus} from './ui-change-bus.ts'
+import {isAuthFailureMessage} from '@cluskit/plugin-ops-mcp'
 
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
  'cluskit-card-offer':{kind:'cluskit-card-offer'}
@@ -401,6 +402,85 @@ export function installOpsCards(ctx:Context){
       add('发现设备纳管确认 · '+String(r.lease_id).slice(0,12),'cluskit.discovery.review',{batchId:String(r.lease_id)})
     for(const r of d.prepare("SELECT id,coalesce(display_name,name) AS name FROM mcp_connections WHERE enabled=1 ORDER BY name,id LIMIT 12").all())
      add('MCP 工具审查 · '+String(r.name).slice(0,100),'cluskit.mcp.tool_review',{connectionId:String(r.id)})
+    // P0-1: pending_confirm remote artifact staging cards
+    if(d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_staged_artifacts'").get()){
+     const stageRows=taskId
+      ?d.prepare(`SELECT s.stage_id,s.task_id,s.local_path,s.filename,s.size_bytes,s.sha256,s.connection_id,s.staging_root,s.remote_path,
+         coalesce(c.display_name,c.name,s.connection_id) AS connection_name
+        FROM mcp_staged_artifacts s LEFT JOIN mcp_connections c ON c.id=s.connection_id
+        WHERE s.status='pending_confirm' AND s.task_id=? ORDER BY s.updated_at DESC LIMIT 16`).all(taskId)
+      :d.prepare(`SELECT s.stage_id,s.task_id,s.local_path,s.filename,s.size_bytes,s.sha256,s.connection_id,s.staging_root,s.remote_path,
+         coalesce(c.display_name,c.name,s.connection_id) AS connection_name
+        FROM mcp_staged_artifacts s LEFT JOIN mcp_connections c ON c.id=s.connection_id
+        WHERE s.status='pending_confirm' AND (s.task_id IS NULL OR ${assistantObjectScopeSql('task','s.task_id')})
+        ORDER BY s.updated_at DESC LIMIT 16`).all(sessionId)
+     for(const r of stageRows as Array<Record<string,unknown>>){
+      const src=String(r.local_path??r.filename??'')
+      const sha=String(r.sha256??'')
+      if(!/^[0-9a-f]{64}$/i.test(sha)||!src)continue
+      add('本地文件投递确认 · '+String(r.filename??src).slice(0,60),'cluskit.artifact.stage',{
+       stageId:String(r.stage_id),
+       ...(r.task_id?{taskId:String(r.task_id)}:{}),
+       sourcePath:src,
+       sizeBytes:Math.max(0,Number(r.size_bytes??0)),
+       sha256:sha.toLowerCase(),
+       connectionId:String(r.connection_id),
+       connectionName:String(r.connection_name??r.connection_id),
+       stagingDir:String(r.staging_root??'/var/tmp/cluskit-staging'),
+       remotePath:String(r.remote_path??''),
+      })
+     }
+    }
+    // P1-1: runtime credential prompt cards (scheduled tasks + waiting_auth / auth_failed tasks)
+    if(!taskId&&d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_task_configs'").get()){
+     const hasCreds=!!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ops_credentials'").get()
+     const schSql=hasCreds
+      ?`SELECT s.schedule_id,s.name,s.paused_reason,s.paused_detail,s.waiting_auth_since,s.cred_id,c.name AS cred_name,c.channel AS cred_channel
+        FROM scheduled_task_configs s LEFT JOIN ops_credentials c ON c.cred_id=s.cred_id
+        WHERE s.waiting_auth_since IS NOT NULL OR s.paused_reason='auth_failed' ORDER BY s.updated_at DESC LIMIT 12`
+      :`SELECT s.schedule_id,s.name,s.paused_reason,s.paused_detail,s.waiting_auth_since,s.cred_id,NULL AS cred_name,NULL AS cred_channel
+        FROM scheduled_task_configs s
+        WHERE s.waiting_auth_since IS NOT NULL OR s.paused_reason='auth_failed' ORDER BY s.updated_at DESC LIMIT 12`
+     for(const r of d.prepare(schSql).all() as Array<Record<string,unknown>>){
+      const authState=r.paused_reason==='auth_failed'?'auth_failed':'waiting_auth'
+      const channel=r.cred_channel==='outband_bmc'?'outband_bmc':'inband_ssh'
+      add('节点认证凭据补录 · '+String(r.name??r.schedule_id).slice(0,60),'cluskit.auth.credential',{
+       cardId:'auth:sch:'+String(r.schedule_id),
+       taskId:'sch:'+String(r.schedule_id),
+       taskLabel:('定时任务 · '+String(r.name??r.schedule_id)).slice(0,250),
+       targetScopeLabel:'定时任务目标',
+       channel,
+       authState,
+       reason:String(r.paused_detail??(authState==='auth_failed'?'凭据认证失败，关联定时任务已暂停。':'缺少有效认证凭据，等待补录。')).slice(0,500),
+       ...(r.cred_id?{credId:String(r.cred_id)}:{}),
+       ...(r.cred_name?{credName:String(r.cred_name)}:{}),
+      })
+     }
+    }
+    const authQRows=taskId
+     ?d.prepare(`SELECT q.question_id,q.task_id,q.prompt,t.title FROM run_questions q JOIN tasks t ON t.id=q.task_id
+       WHERE q.state='pending' AND q.task_id=? ORDER BY q.rowid DESC LIMIT 8`).all(taskId)
+     :d.prepare(`SELECT q.question_id,q.task_id,q.prompt,t.title FROM run_questions q JOIN tasks t ON t.id=q.task_id
+       WHERE q.state='pending' AND ${assistantObjectScopeSql('task','q.task_id')} ORDER BY q.rowid DESC LIMIT 16`).all(sessionId)
+    const AUTH_CUE_RE=/waiting_auth|auth_failed|credential_unavailable|凭据|认证失败|补录.*(?:密码|凭据|密钥)/iu
+    const seenAuthTask=new Set<string>()
+    for(const qRow of authQRows as Array<{question_id?:unknown;task_id?:unknown;prompt?:unknown;title?:unknown}>){
+     const tid=String(qRow.task_id??''),pr=String(qRow.prompt??'')
+     if(!tid||seenAuthTask.has(tid))continue
+     if(!isAuthFailureMessage(pr)&&!AUTH_CUE_RE.test(pr))continue
+     seenAuthTask.add(tid)
+     const channel=/bmc|ipmi|redfish|带外|outband/iu.test(pr)?'outband_bmc':'inband_ssh'
+     const authState=/auth_failed|认证失败|password.*invalid|permission denied|401/iu.test(pr)?'auth_failed':'waiting_auth'
+     add('节点认证凭据补录 · '+String(qRow.title??tid).slice(0,60),'cluskit.auth.credential',{
+      cardId:'auth:task:'+tid,
+      taskId:tid,
+      taskLabel:String(qRow.title??tid).slice(0,250),
+      targetScopeLabel:'当前任务目标',
+      channel,
+      authState,
+      reason:pr.slice(0,500),
+     })
+    }
     return out
    })
  }

@@ -34,7 +34,7 @@
 .cluskit-card-scroll-body {
  max-height: 200px;
  overflow-y: auto;
- overscroll-behavior: contain;
+ overscroll-behavior-y: auto;
  padding-right: 4px;
 }
 .cluskit-business-card footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
@@ -70,10 +70,25 @@
 /* Native ActionCard owns the only frame. Leave ordinary DSH cards alone. */
 .cluskit-conversation section[data-action-card]:has(> [data-cluskit-surface]) {
  box-sizing: border-box;
+ display: flex;
+ flex-direction: column;
  width: 100%;
+ max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));
  margin: 8px 0 0;
  border: 1px solid var(--dsw-alias-border-l2);
  border-radius: 16px;
+ overflow: hidden;
+}
+.cluskit-conversation section[data-action-card] > [data-cluskit-surface] {
+ flex: 1 1 auto;
+ min-height: 0;
+ overflow-y: auto;
+ overscroll-behavior-y: auto;
+}
+.cluskit-conversation .cluskit-a2ui-card:not([data-cluskit-surface]) {
+ max-height: var(--cluskit-a2ui-max-height, calc(100dvh - 260px));
+ overflow-y: auto;
+ overscroll-behavior-y: auto;
 }
 [data-cluskit-surface] > [role="status"] { margin: 14px 20px; }
 .cluskit-a2ui-card {
@@ -103,9 +118,10 @@
 .cluskit-a2ui-table-scroll {
  width: 100%;
  max-width: 100%;
- max-height: 260px;
+ max-height: max(220px, calc(var(--cluskit-a2ui-max-height, 420px) - 180px));
  overflow: auto;
- overscroll-behavior: contain;
+ overscroll-behavior-x: contain;
+ overscroll-behavior-y: auto;
 }
 .cluskit-a2ui-table {
  width: max-content;
@@ -443,8 +459,8 @@
 .cluskit-resource-ledger .cluskit-ledger-cell-note,
 .cluskit-resource-ledger .cluskit-ledger-mono small { display: block; font-size: 11px; color: var(--dsw-alias-label-secondary); }
 .cluskit-resource-ledger .cluskit-ledger-mono { font-family: var(--dsw-font-family-mono, ui-monospace); }
-.cluskit-resource-ledger .cluskit-ledger-badges,
-.cluskit-resource-ledger .cluskit-icon-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.cluskit-resource-ledger .cluskit-ledger-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.cluskit-resource-ledger .cluskit-icon-bar { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
 .cluskit-resource-ledger .cluskit-ledger-template-btn { padding-inline: 4px; height: auto; min-height: 22px; white-space: normal; text-align: start; font-size: 11.5px; color: var(--dsw-alias-state-business-primary, #2563eb); }
 .cluskit-resource-ledger .cluskit-ledger-conflict-box { margin-block: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-warn-primary, #d97706); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, #d97706 8%, transparent); font-size: 12px; }
 .cluskit-resource-ledger .cluskit-ledger-back-btn { margin-bottom: 4px; padding-inline: 4px; gap: 4px; color: var(--dsw-alias-label-secondary); }

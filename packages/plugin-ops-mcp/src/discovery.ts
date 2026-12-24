@@ -58,8 +58,11 @@ export function discoveryArgs(kind:DiscoveryKind,value:unknown):Record<string,un
  return {protocol,...(targets?{nodes:(targets as string[]).join(',')}:{ip_range:ip}),...(bmc===undefined?{}:{bmc_range:bmc}),...(mappings?.length?{bmc_map:mappings}:{})}
 }
 
-export function discoveryAddressInScope(scope:DiscoveryScope,address:string,hostname?:string){
- if(scope.targets)return scope.targets.includes(address)||!!hostname&&scope.targets.includes(hostname)
+export function discoveryAddressInScope(scope:DiscoveryScope,address:string,hostname?:string,target?:string){
+ if(scope.targets){
+  if(target&&scope.targets.includes(target))return true
+  return scope.targets.includes(address)||!!hostname&&scope.targets.includes(hostname)
+ }
  if(isIP(address)!==4)return false
  const n=address.split('.').reduce((sum,p)=>sum*256+Number(p),0)
  return [...(scope.ipRange??[]),...(scope.bmcRange??[])].some(r=>{

@@ -32,8 +32,8 @@ function Reader({gate,source,navigation,signal,Content}:ReaderProps){
  if(!review)return <p role="status">无法核对原卡片，请返回原卡片重新查看。</p>
  return <>
   {notice&&!review.uncertain&&<p role="status">{notice}</p>}
-  {review.uncertain&&<p role="status">未收到明确回执，不会重新发送。
-   <Button type="button" variant="outline" size="sm" onClick={()=>refresh()}>核对原回执</Button></p>}
+  {review.uncertain&&<p role="status">未收到明确结果，不会重复提交。
+   <Button type="button" variant="outline" size="sm" onClick={()=>refresh()}>重新查询结果</Button></p>}
   <Content source={source} review={review} refresh={refresh}/>
  </>
 }

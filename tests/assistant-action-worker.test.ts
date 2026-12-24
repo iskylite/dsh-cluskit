@@ -76,7 +76,7 @@ it('keeps an ordinary readonly Task usable without granting action tools or chan
  h.runtime.configure({sessionId:source,expectedRevision:1,requestKey:'action-test-one-slot',modelSlots:1,maxResident:1,maxCalls:8,maxTokens:131072})
  await h.start().whenIdle()
  expect(h.requests).toHaveLength(1)
- expect(h.requests[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_read_subagent_result','assistant_worker_report','assistant_worker_skill','assistant_worker_spawn_subagent','assistant_worker_wait_subagent'])
+ expect(h.requests[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_read_subagent_result','assistant_worker_report','assistant_worker_skill','assistant_worker_spawn_subagent','assistant_worker_stage_artifact','assistant_worker_track_job','assistant_worker_wait_subagent'])
  expect(h.runtime.snapshot(source,task.taskId).reports).toMatchObject([{kind:'ready',staleReason:null}])
  expect(h.rows('SELECT state,reserved_tokens FROM run_model_charges')).toMatchObject([{state:'known',reserved_tokens:expect.any(Number)}])
  expect(h.slots).toEqual([1]);expect(h.manifest.modelSlots().active).toBe(0)
@@ -143,7 +143,7 @@ async function scope(h:Awaited<ReturnType<typeof fixture>>){
 
 function index(request:any){return JSON.parse(request.messages.flatMap((m:any)=>m.source?.sections??[]).findLast((s:any)=>s.name==='cluskit-worker-context').text)}
 function results(request:any){return request.messages.filter((m:any)=>m.role==='tool').flatMap((m:any)=>m.content??[]).filter((b:any)=>b.type==='text').flatMap((b:any)=>{try{return [JSON.parse(b.text)]}catch{return []}})}
-function runStart(request:any){return JSON.parse(request.messages.find((m:any)=>m.role==='user'&&m.source?.kind==='user').content[0].text)}
+function runStart(request:any){return JSON.parse(request.messages.findLast((m:any)=>m.role==='user'&&m.source?.kind==='user').content[0].text)}
 
 it('runs a real DSH model tool loop through a stored proposal, human approval, original-key Operation Wait and one successor report',async()=>{
  const h=await fixture(),a=await scope(h)

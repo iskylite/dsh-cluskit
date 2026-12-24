@@ -21,6 +21,7 @@ import {configInstanceDef} from '@cluskit/plugin-cluskit-ops'
 import {assertAssistant} from './policy.ts'
 import {executeDiscoveryAdmitOrDefer,executeSaveLedgerFields} from './domain-commands/index.ts'
 import {resolveUiChangeBus} from './ui-change-bus.ts'
+import {executeStageArtifact} from './stage-artifact-runner.ts'
 
 const baseKinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后一次确认；破坏性动作须在同一张卡内勾选确认风险。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
@@ -507,15 +508,49 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    break
   }
   case 'cluskit.artifact.stage':{
+   const live=ctx.cluskitDb.readTx(d=>{
+    if(!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_staged_artifacts'").get())return undefined
+    return d.prepare('SELECT status,remote_path,staging_root,error_code,error_detail FROM mcp_staged_artifacts WHERE stage_id=?').get(p.stageId) as {status?:string;remote_path?:string;staging_root?:string;error_code?:string;error_detail?:string}|undefined
+   })
+   const stageState=live?.status??'pending_confirm'
    out.subject={stageId:p.stageId,...(p.taskId?{taskId:p.taskId}:{})}
-   out.facts={stageId:p.stageId,sourcePath:p.sourcePath,sizeBytes:p.sizeBytes,sha256:p.sha256,connectionId:p.connectionId,connectionName:p.connectionName,stagingDir:p.stagingDir,remotePath:p.remotePath,stageState:'pending_confirm'}
-   out.actions=['confirm_stage','cancel']
+   out.facts={
+    stageId:p.stageId,
+    sourcePath:p.sourcePath,
+    sizeBytes:p.sizeBytes,
+    sha256:p.sha256,
+    connectionId:p.connectionId,
+    connectionName:p.connectionName,
+    stagingDir:live?.staging_root??p.stagingDir,
+    remotePath:live?.remote_path??p.remotePath,
+    stageState,
+    ...(live?.error_code?{errorCode:live.error_code}:{}),
+    ...(live?.error_detail?{errorDetail:live.error_detail}:{}),
+   }
+   if(['ready','dedup_hit','cancelled','cleaned'].includes(stageState)){
+    out.state='settled';out.actions=[]
+   }else{
+    out.actions=['confirm_stage','cancel']
+   }
    break
   }
   case 'cluskit.auth.credential':{
    out.subject={cardId:p.cardId,taskId:p.taskId}
    out.facts={cardId:p.cardId,taskId:p.taskId,taskLabel:p.taskLabel,targetScopeLabel:p.targetScopeLabel,channel:p.channel,authState:p.authState,reason:p.reason,...(p.credId?{credId:p.credId}:{}),...(p.credName?{credName:p.credName}:{})}
-   out.actions=['cancel']
+   const stillOpen=ctx.cluskitDb.readTx(d=>{
+    if(p.taskId.startsWith('sch:')){
+     const sid=p.taskId.slice(4)
+     if(!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_task_configs'").get())return false
+     const sRow=d.prepare('SELECT waiting_auth_since,paused_reason FROM scheduled_task_configs WHERE schedule_id=?').get(sid) as {waiting_auth_since?:unknown;paused_reason?:unknown}|undefined
+     return !!sRow&&(sRow.waiting_auth_since!==null&&sRow.waiting_auth_since!==undefined||sRow.paused_reason==='auth_failed')
+    }
+    const pendingQ=d.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending' LIMIT 1").get(p.taskId)
+    if(pendingQ)return true
+    const tRow=d.prepare('SELECT status FROM tasks WHERE id=?').get(p.taskId) as {status?:string}|undefined
+    return !!tRow&&(tRow.status==='waiting'||tRow.status==='blocked')
+   })
+   if(!stillOpen){out.state='settled';out.actions=[]}
+   else out.actions=['cancel']
    break
   }
  }
@@ -750,8 +785,24 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    return res.phase==='rejected'?'rejected' as const:{phase:'applied' as const,...(res.taskId?{taskId:res.taskId}:{})}
   }
   case 'cluskit.artifact.stage':{
-   if(verb==='cancel')return 'rejected' as const
+   const q=fields(payload??{},'stagingDir')
+   const stagingRoot=typeof q.stagingDir==='string'&&q.stagingDir.trim()?q.stagingDir.trim():undefined
+   if(verb==='cancel'){
+    ctx.cluskitDb.writeTx(d=>{
+     d.prepare("UPDATE mcp_staged_artifacts SET status='cancelled',updated_at=? WHERE stage_id=?").run(Date.now(),p.stageId)
+    })
+    resolveUiChangeBus(ctx).emit({domains:['all'],...(p.taskId?{taskIds:[p.taskId]}:{}),sessionIds:[session]})
+    return 'rejected' as const
+   }
    if(verb!=='confirm_stage')throw Error('card_action_not_offered')
+   if(stagingRoot&&(!stagingRoot.startsWith('/')||stagingRoot.includes('..')||/[\u0000-\u001f]/.test(stagingRoot))){
+    throw Error('invalid_staging_root')
+   }
+   ctx.cluskitDb.writeTx(d=>{
+    d.prepare("UPDATE mcp_staged_artifacts SET staging_root=COALESCE(?,staging_root),status='staging',updated_at=? WHERE stage_id=?").run(stagingRoot??null,Date.now(),p.stageId)
+   })
+   const staged=await executeStageArtifact(ctx,p.stageId,{...(stagingRoot?{stagingRoot}:{})})
+   if(!staged.ok)throw Error(staged.errorCode||'sftp_stage_failed')
    return 'applied' as const
   }
   case 'cluskit.auth.credential':{

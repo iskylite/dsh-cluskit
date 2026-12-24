@@ -197,7 +197,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
     <fieldset disabled={busy!==null||confirmed} className="ckm-reset">
      <fieldset className="ckm-transport"><legend>连接协议</legend>
       <SegmentedControl id={transportId} label="连接传输协议" value={draft.transport} options={transportOptions} disabled={busy!==null||confirmed}
-       onChange={value=>{clearCredentials();set('transport')(value)}}/>
+       onChange={value=>{clearCredentials();setDraft(d=>({...d,transport:value,command:value==='ssh_stdio'&&!d.command?'/opt/cluskit/bin/clusmcp':d.command}));setChecked(undefined);setFeedback('');setConfirmed(false)}}/>
      </fieldset>
      <TextField label="服务名称" value={draft.name} onValue={set('name')} placeholder="cluskit2-mcp"/>
      {draft.transport==='ssh_stdio'&&<>
@@ -460,8 +460,8 @@ function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:Connec
    <p>提供方提示：{tool.destructiveHint?'破坏性':tool.readOnlyHint?'只读':'写入或未声明'}。</p>
    <div className="ckm-fields"><label className="ckm-field"><span>实际影响</span><DshSelect label="实际影响" value={effect} options={builtinReview(tool)==='read'?[{value:'read',label:'整个工具只读取证'}]:[{value:'benchmark',label:'Cluskit 基准测试，单卡确认'},{value:'serving_online',label:'Slurm 节点服务准入，单卡确认'},{value:'serving_offline',label:'Slurm 节点摘流量，单卡确认'}]} disabled={busy||frozen} onChange={v=>{setEffect(v);setError('')}}/></label>
     <label className="ckm-field"><span>能力名称</span><SettingsInput name="action" value={serving?'serving.'+servingKind:action} maxLength={120} required readOnly={busy||serving||frozen} onChange={e=>setAction(e.currentTarget.value)}/></label>
-    {effect==='benchmark'&&<p>将固定基准测试调用与原键查证。取消能力以发布后的审核记录为准；取消回执不代表退出，质量验收与回滚仍须独立核对。</p>}
-    {serving&&<p>{previewing?'正在核对原生服务接口定义…':'将固定 Slurm 节点接口、原请求键和独立状态查证。实际动作须经交付计划预演与运行时审批卡；业务探针和稳定窗口另行核验。'}</p>}
+    {effect==='benchmark'&&<p>将固定基准测试调用与状态查询方式。取消能力以审核记录为准；收到取消响应不代表远端已退出，验收与回滚须单独核对。</p>}
+    {serving&&<p>{previewing?'正在核对原生服务接口定义…':'将固定 Slurm 节点接口与状态查询方式。实际动作须经交付计划预演与运行时审批卡；业务探针和稳定窗口另行核验。'}</p>}
    </div>
    <OpsDisclosure title="参数与绑定依据"><McpSchema schema={serving?servingPreview?.definition.inputSchema:tool.inputSchema}/><p>定义：{serving?servingPreview?.definition.toolDigest??'尚未确认':tool.digest}</p></OpsDisclosure>
    {error&&<p className="ckm-alert" role="status">{error}</p>}
@@ -705,7 +705,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
       {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}
      </div>
      <div className="ckm-collapsed-row">
-      <p className="ckm-help">{isCluskit2?'握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://':configSummary(row.config)}</p>
+      <p className="ckm-help">{isCluskit2?'握手自动完成：7 子域零 AI 映射 · 绑定异步进度查询 / runc 算例 / NHC 源 / BMC 复位规则 · 只读同步官方 skill://':configSummary(row.config)}</p>
       <Button size="sm" variant="outline" onClick={toggleExpand}>展开工具 <IconChevronDownOutlineRegular size={12} aria-hidden/></Button>
      </div>
     </article>
@@ -727,7 +727,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
      <Button size="sm" variant="ghost" onClick={toggleExpand}>收起 <IconChevronUpOutlineRegular size={12} aria-hidden/></Button>
     </header>
     {health.detail&&<p className="ckm-alert" role="alert">{health.detail}</p>}
-    {isCluskit2&&<p className="ckm-help">握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://</p>}
+    {isCluskit2&&<p className="ckm-help">握手自动完成：7 子域零 AI 映射 · 绑定异步进度查询 / runc 算例 / NHC 源 / BMC 复位规则 · 只读同步官方 skill://</p>}
     <div className="ckm-action-bar">
      <div className="ckm-card-buttons">
       <SyncSplitButton row={row} mode={syncMode} busy={busy===row.connectionId} blocked={blocked} onMode={value=>setSyncModes(prev=>({...prev,[row.connectionId]:value}))} onRun={value=>void remote(row,'syncTools',value)}/>

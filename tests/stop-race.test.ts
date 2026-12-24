@@ -125,7 +125,7 @@ for(const bound of [false,true])it('real Typert natural message and isolated Rou
   await h.ctx.cluskitUi.admission.whenIdle()
   await h.send('admitAssistant',message)
   await h.ctx.cluskitUi.admission.whenIdle()
-  expect(calls).toBe(1)
+  expect(calls).toBe(bound?1:2)
   expect(state(db,id)).toMatchObject(bound?{control_intent:'stop',control_revision:2,status:'cancelled',records:1}:
    {control_intent:'run',control_revision:1,status:'active',records:0})
   expect(state(db,other)).toMatchObject({control_intent:'run',control_revision:1,status:'active',records:0})
@@ -139,6 +139,7 @@ it('rejects old/missing fences, rolls back on failure and cancels only the bound
  try{
   const id=db.tasks.createTask('assistant','限定控制'),q=stop(id)
   const afterCommit:unknown[]=[]
+  db.writeTx(tx=>seedPolicy(tx,{provider:'test-router',model:'flash'},Date.now()))
   db.tasks.bindTurn(id,1,1)
   expect(db.tasks.admit('assistant',1,()=>{afterCommit.push(state(db,id))})).toEqual([])
   const before=state(db,id)

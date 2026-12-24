@@ -272,12 +272,15 @@ export interface DualModeScheduleRunResult{
  skipped?:boolean
 }
 
+import {evaluateScheduleTaskPolicy} from './assistant-permission.ts'
+
 export interface DualModeScheduleRunnerDeps{
  db:Pick<OpsDatabase,'readTx'|'writeTx'>
  store:DualModeScheduleStore
  getToolDigest?:(connectionId:string,toolName:string)=>string|undefined
+ getToolMeta?:(connectionId:string,toolName:string)=>{isWrite:boolean;isDestructive:boolean}|undefined
  isConnectionHealthy?:(connectionId:string)=>boolean
- invokeTool?:(connectionId:string,toolName:string,args:Record<string,unknown>)=>Promise<unknown>
+ invokeTool?:(connectionId:string,toolName:string,args:Record<string,unknown>,opts?:{allowWrite?:boolean})=>Promise<unknown>
  dispatchAiTask?:(schedule:DualModeScheduleRecord,opts:{dryRun:boolean})=>Promise<{ok:boolean;summary?:string;error?:string}>
  isQuarantined?:()=>boolean
  now?:()=>number
@@ -353,9 +356,27 @@ export class DualModeScheduleRunner{
      }
     }
    }
+   let allowWrite=false
+   if(this.deps.getToolMeta){
+    const meta=this.deps.getToolMeta(schedule.toolConnectionId,schedule.toolName)
+    if(meta){
+     const policy=evaluateScheduleTaskPolicy({
+      schedulePermissionMode:schedule.permissionMode,
+      allowedWriteTools:schedule.allowedWriteTools,
+      toolName:schedule.toolName,
+      isWrite:meta.isWrite,
+      isDestructive:meta.isDestructive,
+     })
+     if(policy.decision!=='allow'){
+      this.deps.store.recordRunResult(scheduleId,'policy_confirm_required',false)
+      return {ok:false,scheduleId,mode:'deterministic',status:'policy_confirm_required',summary:policy.reason}
+     }
+     allowWrite=meta.isWrite
+    }
+   }
    if(this.deps.invokeTool){
     try{
-     await this.deps.invokeTool(schedule.toolConnectionId,schedule.toolName,schedule.toolArgs)
+     await this.deps.invokeTool(schedule.toolConnectionId,schedule.toolName,schedule.toolArgs,{allowWrite})
     }catch(err){
      const msg=err instanceof Error?err.message:'tool_execution_failed'
      if(/auth|credential|401|permission denied/i.test(msg)){

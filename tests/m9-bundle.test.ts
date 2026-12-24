@@ -33,8 +33,9 @@ describe('M9 build, actual pinned loader contract',()=>{
     expect(require.resolve(manifest.name)).toBe(join(dir,'dist/index.js'))
     expect(require.resolve(manifest.name+'/client')).toBe(join(dir,'dist/client.js'))
     expect(manifest.dsh.client.platform).toBe('web') // Both Web and Electron use the Web composition.
+    const hostVersion=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
     for(const [key,value] of Object.entries({...manifest.dependencies,...manifest.devDependencies})){
-      if(key.startsWith('@deepseek-ai/dsh-'))expect(value).toBe('0.3.0-rc.2')
+      if(key.startsWith('@deepseek-ai/dsh-'))expect(value).toBe(hostVersion)
     }
   })
 })

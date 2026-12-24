@@ -201,7 +201,8 @@
   border-radius: var(--dsw-radius-md);
   padding: 12px;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
 }
 .cluskit-sk-markdown .cluskit-sk-heading { font-size: 14px; font-weight: 600; margin-block: 8px; }
 .cluskit-sk-bullet { padding-inline-start: 12px; border-inline-start: 2px solid var(--sk-border); }

@@ -79,6 +79,7 @@ const ownerLockFiles = new Set(['owner.sqlite', 'owner.sqlite-wal', 'owner.sqlit
 const PRESERVED_MCP_TABLES = [
   'mcp_connections',
   'mcp_connection_tools',
+  'mcp_tool_async_contracts',
   'mcp_tool_components',
   'mcp_tool_display',
   'mcp_domain_classify_errors',
@@ -200,7 +201,8 @@ export function readResetSummaryIn(sql: Sql): ResetDataSummary {
     safeCount(sql, 'publications', "status IN ('dispatched','unknown')") +
     safeCount(sql, 'physical_holds', 'released_at IS NULL') +
     safeCount(sql, 'ops_waits', 'closed_at IS NULL') +
-    safeCount(sql, 'discovery_scan_leases', 'settled_at IS NULL AND submitted_at IS NOT NULL')
+    safeCount(sql, 'discovery_scan_leases', 'settled_at IS NULL AND submitted_at IS NOT NULL') +
+    safeCount(sql, 'mcp_jobs', "state='running'")
   const traces = safeCount(sql, 'mcp_connection_calls') + safeCount(sql, 'watchdog_events') + safeCount(sql, 'task_run_diagnostics')
   const assets = safeCount(sql, 'ops_assets')
   const benchmarks = safeCount(sql, 'benchmark_runs')

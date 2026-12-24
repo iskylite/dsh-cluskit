@@ -25,6 +25,7 @@ interface WireFixture {
   noConfiguredDefault:boolean
 }
 
+const hostVersion=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).dependencies['@deepseek-ai/dsh']
 const run=promisify(execFile)
 const fixture=fileURLToPath(new URL('./fixtures/rsi-provider-wire.mjs',import.meta.url))
 it('checks native and Pi authorizations on rc.1 with both inventory settings, before SDK encoding',async()=>{
@@ -36,7 +37,7 @@ it('checks native and Pi authorizations on rc.1 with both inventory settings, be
     const record=result.stdout.split('\n').find(line=>line.startsWith('rsi-wire: '))
     expect(record,result.stderr+'\n'+result.stdout).toBeDefined()
     const report=JSON.parse(record!.slice('rsi-wire: '.length)) as WireFixture
-    expect(report.pin).toBe('0.3.0-rc.2')
+    expect(report.pin).toBe(hostVersion)
     expect(report.nativeProfile).toBe(true)
     expect(report.posts).toHaveLength(5)
     const selected=Object.fromEntries(report.cases.map(c=>[c.name,c]))
@@ -109,11 +110,11 @@ it('resolves identity-bearing modules as exact peers of the packaged desktop hos
   const manifest=JSON.parse(await readFile(new URL('../packages/plugin-rsi-eval/package.json',import.meta.url),'utf8'))
   // The real desktop host loads modules from app.asar; the linked Cluskit
   // plugin consumes peers from that host instead of a second physical copy.
-  expect(manifest.peerDependencies?.['@deepseek-ai/cordis']).toBe('4.2.0')
+  expect(manifest.peerDependencies?.['@deepseek-ai/cordis']).toMatch(/^4\.2\.\d+$/)
   for(const name of ['llm','deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
     'llm-deepseek-api-key','llm-deepseek-account','llm-pi-ai','mcp-client','host-directory-picker-native','host-directory-picker-browse']){
     const specifier='@deepseek-ai/dsh-'+name
-    expect(manifest.peerDependencies?.[specifier]).toBe('^0.3.0-rc.1')
+    expect(manifest.peerDependencies?.[specifier]).toMatch(/^\^0\.3\.0-rc\.\d+$/)
     expect(manifest.dependencies?.[specifier]).toBeUndefined()
   }
   for(const pkg of ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']){

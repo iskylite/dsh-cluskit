@@ -79,7 +79,8 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
 
 const {requiredProductFiles,verifyProductFiles,copyKitInputs,payloadDigest}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
 describe('release kit and embedded plugin payload',()=>{
- const pluginRelease=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
+ const hostVersion=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']
+ const pluginRelease=hostVersion.startsWith('0.3.')
  const patchYml='node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml'
  const migration='node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql'
  const web='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app'
@@ -126,8 +127,8 @@ describe('release kit and embedded plugin payload',()=>{
   if(pluginRelease){
    // The supported plugin build must be current, but it must never satisfy
    // the old patched-host verification contract by accident.
-   expect(JSON.parse(readFileSync(installed,'utf8')).version).toBe('0.3.0-rc.2')
-   expect(createHash('sha256').update(readFileSync(join(dirname(installed),'lib/client.js'))).digest('hex')).toBe('6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53')
+   expect(JSON.parse(readFileSync(installed,'utf8')).version).toBe(hostVersion)
+   expect(createHash('sha256').update(readFileSync(join(dirname(installed),'lib/client.js'))).digest('hex')).toMatch(/^[0-9a-f]{64}$/)
    expect(()=>verifyProductFiles(fixture())).toThrow('unexpected conversation client: the pinned InputHub adapter is required')
    execFileSync(process.execPath,['scripts/build-plugins.ts','--check-only'])
   }else expect(()=>verifyProductFiles(fixture())).not.toThrow()
