@@ -17,6 +17,7 @@
 - **全流程运维域**：覆盖 `discovery`（发现纳管）、`configuration`（固件/BIOS/配置核对与变更）、`benchmark`（压测与基线对比）、`incident`（故障排查）、`delivery`（POD 验收上线）与 `general` 通用任务。
 - **双模定时任务与多文件/SFTP 暂存**：支持只读/确认双模定时任务与多格式附件及 SFTP 暂存流程。
 - **可签发 Skill 与本地 Overlay**：支持导入审批 `SKILL.md` 并按会话/作用域绑定，且支持通过 `extends: mcp:skill://...` 对远端 MCP 官方 Skill 做本地补丁覆盖与漂移检测。
+- **RSI 持续进化与受控评测**：内置 `plugin-rsi-eval`，提供 `ContextManifest` 上下文门禁与传输审计、实体锚定持久记忆与漂移守卫（`stale`）、故障复盘与经验提炼、离线回放对照评测（详见下文 [RSI 持续进化与受控评测能力](#rsi-持续进化与受控评测能力)）。
 
 ---
 
@@ -58,6 +59,20 @@ pnpm build:plugin
 不需要修改 DSH 内核或 `dsh-cluskit` 源码，其他人即可通过 **接入 MCP Server + 配置工具归域/授权 + 导入领域 `SKILL.md`** 为团队构建可插拔的领域专家能力（如存储、InfiniBand 网络、调度器、GPU/DCU 算子等）。
 
 详见：[领域专家能力扩展指南（MCP + Skill + 归域治理）](docs/领域专家能力扩展指南.md)。
+
+---
+
+## RSI 持续进化与受控评测能力
+
+`dsh-cluskit` 内置 `plugin-rsi-eval`（递归自我改进与受控评测插件），核心原则是**“经验可沉淀、变更可评测、上线必签发、发送必审计”**——避免模型在无约束下直接修改自身行为或把过时经验带入生产运维：
+
+- **上下文门禁与传输审计（`ContextManifest`）**：每次 Router / Worker 模型调用前校验输入白名单、权限边界、字节与 Token 预算，并记录 `rsi_context_selections`、`rsi_wire_attempts` 与 `rsi_transport_proofs`，确保实际发送内容可核对、可追责。
+- **实体锚定持久记忆与漂移守卫（`memories` / `drift-guard`）**：持久记忆绑定具体的资产实体与来源锚点；当底层节点配置、拓扑或健康状态发生变更时自动标记为 `stale`，防止助手基于过期事实做判断。
+- **故障复盘、经验提炼与反馈闭环**：结合 `incident-retrospective`（故障复盘）、`experience-worker`（后台经验提炼）与 `message-feedback`（消息正负反馈），将有效排查路径沉淀为 `experience_candidates` 与 `skill_proposals`，而不是让一次排障随会话消失。
+- **离线回放评测与对照实验（`replay-eval`）**：基于 `rsi_eval_suites` 与 `rsi_replay_arms` 对候选 Skill / 策略进行离线回放和对照评估，验证收益且无回归后再提交人工审批签发。
+- **Skill 受控签发与本地 Overlay**：支持导入与审批多文件 `SKILL.md`（单会话最多 16 个、总预算 ≤ 64 KB），并可通过 `extends: mcp:skill://...` 在远端 MCP 官方只读 Skill 之上做本地补丁覆盖与 `upstream_digest` 漂移检测。
+
+详细设计见 [05-交互卡片图表与RSI进化规范](docs/SPEC/05-交互卡片图表与RSI进化规范.md) 与 [07-统一对象模型上下文与记忆RSI规范](docs/SPEC/07-统一对象模型上下文与记忆RSI规范.md)。
 
 ---
 
